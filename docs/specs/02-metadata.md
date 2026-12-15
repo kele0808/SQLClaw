@@ -1,6 +1,7 @@
 # Spec 02：Metadata 元数据目录
 
 - 状态：已确认（2026-11-20）；按 docs/plans/02-metadata.md「待确认」修订（2026-11-22）；大表值采集改为索引路径（2026-11-22，见 `docs/research/02-value-index-large-tables.md`）
+- 2026-12-15 评审：标为“待确认”的建议独立于已确认正文，采纳前不改变现行验收。
 - 日期：2026-11-20
 - 修订记录：
   - 2026-11-22：采纳大 Schema 调研（`docs/research/01-text2sql-sota.md` 建议 3、5）。新增 M9「表族与公共列」（只派生、不存储）和 M10「值索引」（离线 distinct 值 + PG `pg_trgm` 模糊匹配，供 Spec 05/08 实体解析先查）；4.1 加值索引配置；4.9 加子命令与队列任务 `metadata.value_index`；验收追加 13–16。两项都属于 **MVP**（第 1 周随 Spec 02 实现），原因：成本低，且 Spec 03 的干扰表压测和 Spec 08 的实体解析依赖它们。
@@ -93,6 +94,11 @@ tests/integration/metadata/…   # 对 mysql57 与 mysql80 各跑一遍
 
 ### 4.2 M2 采集器
 
+> **评审建议 · 采集完整性（待确认）**
+>
+> 组装后、计算正式快照哈希前检查可见基表的列集、索引列和同库外键引用。缺少视图定义仍按本节降级。表达式索引的 COLUMN_NAME 可能为空，保留未知键项的诊断并将整条索引排除出唯一性证据和大表取值路径，不把剩余列当完整唯一键。
+> 验收覆盖有表无列、悬空引用、复合索引含表达式、缺 SHOW VIEW 权限。异常结果不进入身份分配。
+
 接口：
 
 ```python
@@ -114,6 +120,11 @@ def collect_snapshot(engine: Engine, datasource_id: str) -> SnapshotData: ...
 采集结果为 `SnapshotData`（4.4 的领域模型，不含数据库 ID）。表数超过 2000 或字段数超过 50000 时报错 `METADATA_TOO_LARGE`（MVP 防护，按 1.3 画像调整）。
 
 ### 4.3 M3 快照存储（PostgreSQL）
+
+> **评审建议 · 按采集次序接收快照（待确认）**
+>
+> 在开始采集前按数据源分配单调递增的采集序号。保存时锁住数据源，拒绝早于已接收序号的结果。即使内容相同也推进已接收序号，序号不计入内容哈希。异常大范围消失时复采并核对授权范围，无法确认则隔离候选，保留原快照与身份。具体阈值依据架构 §1.3 的试点画像确定。
+> 验收让先启动的任务最后提交，新任务即使返回 unchanged 也不能被旧数据覆盖。经确认的合法删除仍退役，A→B→A 重建分配新 UUID。
 
 所有表在 Alembic 迁移 `0002_metadata` 中创建。类型均为 PostgreSQL 写法。
 
@@ -384,6 +395,10 @@ def activate_release(session: Session, release_id: int, *, actor: str, reason: s
 
 ### 4.8 M7 STALE 标记存储
 
+> **评审建议 · 失效原因的先后次序（待确认）**
+>
+> 建议每次新增或合并失效原因都推进数据源变更序号，保存最后序号及原因来源。人工原因不得被自动来源覆盖。发布解除条件见 Spec 09 §4.4。重复标记同一字段后，旧候选不得解除第二次标记。
+
 **`metadata_stale_mark`**
 
 | 列 | 类型 | 说明 |
@@ -477,6 +492,11 @@ def summarize_structure(tables: Sequence[TableData]) -> StructureSummary: ...
 - **MVP**：实现上述函数和 `structure` 子命令。**阶段 2**：表族的人工确认/排除清单、按时间后缀的路由（查哪个分表）。
 
 ### 4.11 M10 值索引
+
+> **评审建议 · 绑定版本并在排序前过滤（待确认）**
+>
+> 构建记录快照和字段策略摘要。查询按本轮 release 解析兼容的 build_id 并固定至本轮结束，禁止按数据源直接取最新构建替代。每次检索重新应用当前权限和 STALE 集合。精确与模糊 SQL 都先限定构建、租户和允许列，再评分、排序和 LIMIT。调用方指定列只能缩小范围，空集合直接返回空。无兼容构建时跳过值召回，授权仍然生效。回收时保护在途引用，回滚缺索引时降级。
+> 验收覆盖同租户十个范围外高分命中挤掉第十一名、跨租户同名、同一快照敏感级别升级、回滚与并发重建。检查候选、发给模型的数据和追踪记录，不只检查最终答案。
 
 > 参考：[CHESS](https://arxiv.org/abs/2405.16755) 离线对文本列建 MinHash LSH 值索引，跳过 id/url/email/phone 等列；[supersonic](https://github.com/tencentmusic/supersonic) 把维度值加载成 HanLP 词典做映射；[LinkedIn SQL Bot](https://arxiv.org/abs/2507.14372) 对类别字段取 top-K 值放进上下文。我们用 PG 自带的 `pg_trgm` 代替 LSH，不新增服务和依赖。
 >

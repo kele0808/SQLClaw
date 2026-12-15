@@ -1,6 +1,7 @@
 # Spec 07：SQL 校验与安全执行网关
 
 - 状态：已确认（2026-11-20）
+- 2026-12-15 评审：标为“待确认”的建议独立于已确认正文，采纳前不改变现行验收。
 - 日期：2026-11-20
 - 修订记录：
   - 2026-11-24：采纳 Architecture Baseline 审阅结论（`docs/research/03-architecture-baseline-review.md`）。统一 `PII` 字段权限规则，消除 4.6 与验收第 5 条"`COUNT(DISTINCT phone)` 对两种角色都通过"的矛盾：`analyst` 在计数中也不能引用 `PII`；`pii_viewer`/`admin` 不能在 WHERE / HAVING / JOIN / ORDER BY 中引用 `PII`（防止用谓词逐步试探原值），GROUP BY 只允许同一列同时以裸列投影（4.6、4.12、§5）；写明进程内 Semaphore 只限制单个进程（4.8、§7）。属于 **MVP**。
@@ -250,6 +251,10 @@ def check_cost(summary: ExplainSummary, settings: Settings) -> list[str]: ...   
 - 拒绝条件：任一 `access_type = ALL` 的表预计扫描行数 > `cost_full_scan_rows`；或 `max_rows_product` > `cost_max_rows_product`。`filesort` / 临时表只告警。超限时不自动放宽，返回"请缩小范围"（架构 10.4 修订）。
 
 ### 4.8 G4 执行
+
+> **评审建议 · 研究对照与生产隔离（待确认）**
+>
+> Spec 03 §4.13 的模型候选仅在隔离测试环境和合成数据上执行，仍需经 Gateway.execute 完整校验与审计，不得使用采集账号或金标准执行器代跑。验收覆盖基线越权被拒、审计失败不返回结果、续问降权即时生效。
 
 ```python
 @dataclass(frozen=True)

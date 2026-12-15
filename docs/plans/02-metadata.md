@@ -1,5 +1,7 @@
 # Spec 02 Metadata Catalog Implementation Plan
 
+> **2026-12-15 评审说明**。下方代码示例对应原方案。各任务的待确认建议见 [Spec 02](../specs/02-metadata.md)，采纳后先更新接口、测试和迁移，再实施对应步骤。已应用的 0002 不回写，新增持久化字段使用后续迁移。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 > **修订（2026-11-22）：** spec 02 采纳大 Schema 调研（`docs/research/01-text2sql-sota.md`）后新增 M9 表族与公共列、M10 值索引。本计划随之修改 Task 1（错误码改为 4.12，加 `VALUE_INDEX_NOT_FOUND`）、Task 2（`value_index_*` 配置）、Task 7（3 张值索引表与 `pg_trgm` 进 0002），新增 Task 13–16，原 Task 13–15 顺延为 17–19 并扩展到值索引任务、CLI 和验收 13–16。待确认 1–8 不变。
@@ -3468,6 +3470,10 @@ git push origin main
 
 ### Task 9: 快照仓库：保存、去重、加载、列表（M3、4.3，验收 3、5 的存储部分）
 
+> **评审建议 · 验收补充（待确认）**
+>
+> 先测缺列、表达式索引、旧采集迟到和真实删建。§4.2–4.3 的完整性与采集序号检查应早于身份分配。
+
 **Files:**
 - Create: `src/text2sql/metadata/catalog/repository.py`
 - Test: `tests/integration/metadata/test_repository.py`
@@ -4212,6 +4218,10 @@ git push origin main
 
 ### Task 11: Release 与发布指针（M6、4.7，验收 7、8）
 
+> **评审建议 · 验收补充（待确认）**
+>
+> 数据源锁覆盖发布前复核与移动指针，保留 Spec 09 §4.4 的候选验证信息。
+
 **Files:**
 - Create: `src/text2sql/metadata/release.py`
 - Test: `tests/integration/metadata/test_release.py`
@@ -4615,6 +4625,10 @@ git push origin main
 ---
 
 ### Task 12: STALE 标记（M7、4.8，验收 9）
+
+> **评审建议 · 验收补充（待确认）**
+>
+> 合并 STALE 时测试新旧事件交错和人工原因保留，见 §4.8。
 
 **Files:**
 - Create: `src/text2sql/metadata/stale.py`
@@ -6172,6 +6186,10 @@ git push origin main
 
 ### Task 16: 值索引存储与检索 `catalog/value_store.py`（M10、spec 4.11，验收 16）
 
+> **评审建议 · 验收补充（待确认）**
+>
+> §4.11 若采纳，替换下方 latest_value_build 选取和 Python 后过滤示例。将授权列约束放入精确和模糊 SQL 的 WHERE，回归测试覆盖正确值位于全局第十一位。
+
 **Files:**
 - Create: `src/text2sql/metadata/catalog/value_store.py`
 - Test: `tests/integration/metadata/test_value_store.py`
@@ -6557,6 +6575,10 @@ git push origin main
 ---
 
 ### Task 17: 同步与值索引服务、队列任务 `metadata.sync` / `metadata.value_index`（M8 队列部分、M10，验收 2、3、5、6、15 端到端）
+
+> **评审建议 · 验收补充（待确认）**
+>
+> 按 Spec 01 §4.6 检查长任务。测试旧 attempt 迟到时不能切换构建，以及任务逆序完成时旧快照不能覆盖新快照。
 
 > **前置（2026-11-24）：** 开始本任务之前，先完成 Spec 01 §4.6 新增的「租约续约与心跳」（`renew_lease`、worker 心跳线程、`attempts` 领取令牌、`job_heartbeat_s`）。它是 Spec 01 的补丁，单独作为一个任务实现和提交，不并入本任务。原因：`metadata.value_index` 可能运行超过 `job_lease_s`（300 秒），没有续约时会被另一个 worker 重复领取。`run_value_index` 在每列之间检查 `current_job_lease_lost()`。
 
@@ -7681,6 +7703,10 @@ git push origin main
 ---
 
 ### Task 19: 文档与整体验收（验收 1–19）
+
+> **评审建议 · 验收补充（待确认）**
+>
+> 独立列出已确认验收 1–19 和评审新增场景。待确认或未运行项不得标为通过。
 
 **Files:**
 - Modify: `README.md`（在「本地开发」末尾追加小节）、`AGENTS.md`（状态行 + 命令）

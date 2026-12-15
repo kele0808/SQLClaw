@@ -1,6 +1,7 @@
 # Spec 09：Delivery 多轮对话、Schema Diff 与发布、公开 API、查询页面
 
 - 状态：已确认（2026-11-20）
+- 2026-12-15 评审：标为“待确认”的建议独立于已确认正文，采纳前不改变现行验收。
 - 日期：2026-11-20
 - 修订记录：
   - 2026-11-22：采纳大 Schema 调研（`docs/research/01-text2sql-sota.md` 建议 2、3）。4.3 影响分析额外列出受影响的问答样例（Spec 05 S9，不写 STALE 标记）；`metadata.sync_and_diff` 在结构变化后入队 `metadata.value_index`（Spec 02 M10）。均属 **MVP**。
@@ -148,6 +149,10 @@ class Adjustment(BaseModel):
 
 ### 4.3 D2 Schema Diff 与影响分析
 
+> **评审建议 · 漂移证据留存（待确认）**
+>
+> 按数据源记录变更序号和对象 UUID。已被失效原因或发布证据引用的事件保留，重复 Diff 复用事件或追加新版本，避免删除仍被引用的记录。两次快照间无可见差异的删建需 DDL 事件或人工核实。
+
 ```python
 ChangeKind = Literal[
     "TABLE_ADDED", "TABLE_REMOVED", "TABLE_RENAMED",
@@ -209,6 +214,12 @@ def analyze_impact(changes: Sequence[SchemaChange], bundle: ReleaseBundle) -> Im
 
 ### 4.4 D3 发布与回滚（架构 5.5、16.1 修订）
 
+> **评审建议 · 按已验证范围发布（待确认）**
+>
+> 候选绑定验证时的变更序号、依赖 UUID 与摘要，以及预先指定的验收运行。评测清单包含题集、数据指纹、比较器、阈值、代码、编译器、模型、提示词、检索配置和安全回归证据。适用题缺测、证据不匹配或指定运行失败时拒绝发布，不能回选历史 PASS。CI 未接入时保留本节人工清单。
+> 建议替换下文按存在性自动解除的规则。标记写入与发布共用数据源锁。锁内复核最新相关事件与依赖，只解除已覆盖且验证通过的原因。新漂移、重复标记和人工标记不得被旧候选清除。回滚也检查对象身份，同名同类型但 UUID 变化时不得自动恢复。
+> 验收先让 S1 的候选通过评测，再由 S2 删除字段。发布旧候选须失败，指针不变，S2 标记仍在。另测重复 Diff、人工原因合并、同名重建回滚和同一候选先通过后失败。
+
 ```python
 def publish_release(session: Session, release_id: int, *, actor: str, reason: str,
                     regression_note: str | None = None) -> PublishReport: ...
@@ -237,6 +248,10 @@ STALE 自动解决：发布 release R 时，对该数据源每条未解决、来
 发布前检查清单（写入 README，代码无法验证的部分）：`uv run pytest tests/security` 全部通过（绕过测试集 100%，架构 16.1 修订的门禁之一；GitHub Actions 接入后改为 CI 强制）。
 
 ### 4.5 D4 公开 API
+
+> **评审建议 · API 与页面的认证含义（待确认）**
+>
+> 若采纳 Spec 08 §4.14 修订，同步调整 §4.6 页面和历史查询详情。展示 plan_mode、certified 和未认证原因。草稿 IR 显示“口径未经业务确认”，不可显示为兜底。历史记录缺证据时不可自动补认证。
 
 全部路由前缀 `/api/v1`，鉴权用 Spec 07 的 `get_principal`；`/healthz`、`/readyz` 保持 Spec 01 的路径。错误响应沿用 Spec 01 的统一结构。
 

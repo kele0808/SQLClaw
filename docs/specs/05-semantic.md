@@ -1,6 +1,7 @@
 # Spec 05：Semantic Layer 语义层
 
 - 状态：已确认（2026-11-20）
+- 2026-12-15 评审：标为“待确认”的建议独立于已确认正文，采纳前不改变现行验收。
 - 日期：2026-11-20
 - 修订记录：
   - 2026-11-22：采纳大 Schema 调研（`docs/research/01-text2sql-sota.md` 建议 2、3、5）。新增 S9「已验证问答样例库」（问题 → IR，YAML + PR 审核，依赖失效时自动不可用，4.9）；新增 S10「业务域」（所有对象可选 `domain`，`model.yaml` 声明域与表的对应）；`columns.yaml` 加 `value_index`，生成 Spec 02 值索引的 include/exclude；2.2 记录阶段 2 的"LLM 起草 DRAFT 语义对象"。S9、S10 与 `value_index` 属于 **MVP**（S9 的格式与校验第 3 周，样例内容第 5 周随 Spec 08 补齐）；LLM 起草属于**阶段 2**。
@@ -72,6 +73,10 @@ tests/integration/semantic/…
 ## 4. 详细设计
 
 ### 4.1 S1 定义文件
+
+> **评审建议 · 声明值与采集值隔离（待确认）**
+>
+> 为人工声明的跨租户公共枚举显式记录来源和审核状态。仅审核通过且当前字段可见时允许跨租户召回。tenant_key 为空本身不能证明是公共枚举。敏感级别变化同步更新策略摘要，旧构建立即失去匹配资格。
 
 所有对象共有字段：`name`（`^[a-z][a-z0-9_]{1,63}$`，同类唯一）、`display_name`、`description`、`synonyms: list[str]`、`owner`、`reviewer`、`reviewed_at: date | null`、`status`、`domain: str | null`（2026-11-22，S10）。
 
@@ -265,6 +270,10 @@ default_filters:
 
 ### 4.2 S2/S3 加载、校验与状态规则
 
+> **评审建议 · 业务认证（待确认）**
+>
+> 保留 DRAFT 和 REVIEWING 的既有查询规则。凡实际依赖含未审核定义，IR 作答也应返回 certified=false 和口径原因。建议企业试点默认只开放已审核口径，试验权限另行配置。验收包含已审核比率引用未审核分母，结果不得获认证。
+
 ```python
 @dataclass(frozen=True)
 class SemanticIssue:
@@ -427,6 +436,10 @@ def load_active_bundle(session: Session, datasource_id: str) -> ReleaseBundle: .
 `uv run python -m text2sql.release <子命令>`：`build --by NAME [--snapshot ID] [--note]`、`activate ID --by NAME --reason TEXT`（调用 Spec 02 的 `activate_release`，prod 拒绝）、`show [ID|active]`。
 
 ### 4.9 S9 问答样例库（2026-11-22 新增）
+
+> **评审建议 · 共享样例与盲测隔离（待确认）**
+>
+> 导出前同时处理问题原文、IR 过滤字面量和实体键。客户名等替换为合成占位符，无法安全处理时停止导出。保留人工审核；按业务意图、查询结构和实体模板分组隔离样例与盲测题，字符近似告警仅作补充。验收覆盖不同问法的同模板题、问题和过滤条件同时含客户名。
 
 > 参考：架构 17.2（SQL Example Management）；[WrenAI](https://github.com/Canner/WrenAI) 的 SQL pairs / Instructions；[Vanna](https://github.com/vanna-ai/vanna) 的训练问答对；[supersonic](https://github.com/tencentmusic/supersonic) 的 exemplar 召回；[DAIL-SQL](https://arxiv.org/abs/2308.15363) 证明相似样例的选择对准确率影响很大。与它们不同，我们存 **问题 → IR**（不是问题 → SQL）：IR 经确定性规划，样例在 schema 变化后只要依赖仍有效就自动适配新 release，失效时可以精确定位到依赖对象。
 

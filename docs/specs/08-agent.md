@@ -1,6 +1,7 @@
 # Spec 08：Agent 编排（LangGraph 全链路）
 
 - 状态：已确认（2026-11-20）
+- 2026-12-15 评审：标为“待确认”的建议独立于已确认正文，采纳前不改变现行验收。
 - 日期：2026-11-20
 - 修订记录：
   - 2026-11-22：采纳大 Schema 调研（`docs/research/01-text2sql-sota.md` 建议 1～4）。A3 检索增加值索引命中、问答样例召回、表排序与命中来源（供 Spec 03 分阶段指标），一级摘要按表族折叠（4.4）；A4 用样例做 few-shot，并生成 k 个 IR 候选、规划后按 `canonical_ir_hash` 投票（4.5）；A5 先查 Spec 02 值索引再经网关确认（4.6）；A6 增加"候选分歧"来源（4.7）；状态、持久化、`AgentPredictor` 相应扩展；新增 CLI `export-example`。以上均属 **MVP**（第 5 周）。依赖 Spec 02 M9/M10、Spec 05 S9、Spec 06 `canonical_ir_hash`。
@@ -13,6 +14,7 @@
 >
 > - 记录日期：2026-11-24；来源：Architecture Baseline v1.0.2 / v1.0.3 底线 1"LLM 不得绕过 DSL/IR 直接生成 SQL"与 §4 Exploratory 单表 DSL；审阅见 `docs/research/03-architecture-baseline-review.md` §4；架构侧记录见 `docs/architecture.md` 修订说明第 10 条与 9.4。
 > - **现在的做法**：保留 4.8 的 `FALLBACK_SQL` 兜底通道，但兜底结果一律 `certified = false`，带"非认证口径"标识（`assumptions` 中的 `FALLBACK_SQL` 与警告"该查询未经结构化规划生成，口径未经认证"），不得导出为问答样例（4.14），并在 Spec 03 与 Spec 09 `/metrics` 中单独统计（`fallback_ratio`、`fallback_accuracy`）。
+> - **评审建议（待确认）**：完整 AgentPredictor 到本阶段才交付。计划前先用 06 Q9 标注估算可表达上限，07 网关就绪后用隔离测试集对比 IR、弃答和受控兜底。缺乏实测时保留待定状态，不能将人工标注比例当成线上兜底率。完整 Agent 交付后再按同一集合复核。
 > - **何时决定**：写 Spec 08 的 implementation plan **之前**（plan 第一步就是确认本决策）。
 > - **依据**：Spec 03 评测的 `fallback_ratio`、`fallback_accuracy`、`unsupported_false_answer_rate`，以及 Spec 06 Q9 的 `ir_expressibility` 标注中 `FALLBACK_EXPECTED` 的占比。
 > - **决策规则**：
@@ -38,7 +40,7 @@
 | A5 | 实体解析 | 先查值索引（含模糊名称）得到候选名称，再对 `entity_lookup` 维度经网关查询确认键值，处理重名 |
 | A6 | 歧义评分与澄清 | 9.6 的规则；每轮最多一问、最多 3 个选项、默认选项；候选 IR 分歧也作为歧义来源 |
 | A7 | 兜底通道 | 受限上下文生成 SQL，全量校验，`plan_mode = FALLBACK_SQL` |
-| A8 | 修复 | 错误分类后有限修复（最多 2 次），优先改 IR |
+| A8 | 修复 | 错误分类后有限修复（最多 1 次），优先改 IR |
 | A9 | 结果校验与血缘 | 14.1 修订的规则、14.3 血缘 |
 | A10 | 口径标注与解释 | 每个结果都有口径标注；解释不臆造 |
 | A11 | 工作流与持久化 | LangGraph 图、`query_execution`、`query_trace_event` |
@@ -192,6 +194,10 @@ def call_structured(provider: LLMProvider, task: LLMTask, messages: list[LLMMess
 
 ### 4.4 A3 检索（架构 8.5 阶段 A）
 
+> **评审建议 · 检索范围（待确认）**
+>
+> A3 与 A5 共用本轮兼容构建，传入当前授权列范围。A5 再与标签列取交集，不能用空集合表示无限制。无兼容构建时走原有受控查询。只记录构建标识和可见列键，禁止在追踪中记录原值。见 Spec 02 §4.11。
+
 ```python
 RetrievalSource = Literal["KEYWORD", "VALUE", "EXAMPLE", "EXPANSION"]   # 2026-11-22
 
@@ -235,6 +241,10 @@ def build_schema_summary(bundle: ReleaseBundle, stale: StaleSet, *, level: Liter
 
 ### 4.5 A4 理解
 
+> **评审建议 · 未投票与全票一致分组（待确认）**
+>
+> 与 Spec 03 §4.13 同步修订。建议记录实际候选数、规划失败数和补采原因。单候选保留现有 1.0 存储值以兼容历史记录，报表单列未投票。无可选组时一致率为空，不以 0 代替。
+
 ```python
 class TermMention(BaseModel):
     text: str
@@ -260,7 +270,7 @@ class UnderstandingOutput(BaseModel):
 - 默认只生成 1 个候选（`understanding_samples = 1`）。候选 1 规划后出现以下**质量信号**之一，且剩余时限与 token 预算足够时，补采候选到 `understanding_samples_on_signal` 个，再按下列投票规则判定：规划返回 `PlanFailed` 或 `Unsupported`（在进入修复或兜底之前）。补采的候选与投票规则同原设计；未触发时 `candidate_agreement = 1.0`。
 - 原因：Architecture Baseline 底线 3"不默认使用多候选"，且 k = 3 的收益在本项目上尚未实测（§7）。第 5 周用 Spec 03 对照运行（始终 k = 3 vs 按信号补采）比较准确率和成本。
 
-- 生成 `k = understanding_samples` 个 `UnderstandingOutput`：候选 1 用温度 0 和全部召回样例；候选 i（i ≥ 2）用温度 `understanding_temperature`，样例集合去掉第 i−1 个样例（样例不足时只改温度），让候选之间有差异。k 次调用并发执行，每次都受 `call_structured` 的重问规则约束，用量逐次记录（`llm_calls` 计数）。
+- 首批生成 `understanding_samples` 个 `UnderstandingOutput`：候选 1 用温度 0 和全部召回样例；候选 i（i ≥ 2）用温度 `understanding_temperature`，样例集合去掉第 i−1 个样例（样例不足时只改温度），让候选之间有差异。同一批次并发执行，补采只生成缺少的候选。下文 k 为本轮实际生成的候选总数（含规划失败者），结构重问不增加 k。每次调用都受 `call_structured` 的重问规则约束，用量逐次记录（`llm_calls` 计数）。
 - 意图投票：多数候选为 `DATA_MODIFICATION`/`OUT_OF_SCOPE` → `rejected`；否则只保留 `ANALYTICAL_QUERY` 候选。
 - 每个候选分别经 A5 实体解析（同一 `(维度, 原文)` 只查一次）和 Spec 06 规划；规划结果为 `Planned` 的候选计算 `canonical_ir_hash(planned.ir)`（Spec 06 4.2）。
 - 判定：
@@ -271,7 +281,7 @@ class UnderstandingOutput(BaseModel):
   5. 没有任何候选规划成功 → 按候选 1 的结果走原有路径（修复 / 兜底 / 失败）。
 - `candidate_agreement` = 被选组票数 / k（k = 1 时为 1.0），写入状态、`query_execution` 和 `Prediction`。
 - 只在第一次理解时投票；修复（A8）和续问（`initial_ir`）不重复采样。
-- 成本：每个问题的理解调用数变为 k（默认 3）。规划与哈希是确定性计算，不额外调用模型。
+- 成本：默认生成 1 个候选，触发补采且预算允许时共生成 3 个。重问和传输重试按实际调用计费。规划与哈希是确定性计算，不额外调用模型。
   > 参考：[supersonic](https://github.com/tencentmusic/supersonic) 的 `parser.self-consistency`（多次解析投票）；[MCS-SQL](https://arxiv.org/abs/2405.07467) 多提示多候选；[CHASE-SQL](https://arxiv.org/abs/2410.01943) 多候选 + 选择器。我们**不采用**几十个候选 + 选择模型的大规模 test-time scaling（架构第二十四章），只做 k = 3 的结构投票，并把分歧转成澄清而不是硬选。
 
 ### 4.6 A5 实体解析
@@ -478,6 +488,11 @@ flowchart TD
 
 ### 4.14 A12 服务接口、CLI 与评测接入
 
+> **评审建议 · 认证判定与样例导出（待确认）**
+>
+> 建议将下文 certified 的含义及验收 15 一并调整。仅在 completed、IR、所用依赖均已审核、绑定有效发布且证据齐全时返回 true。记录未认证原因，区分兜底、未审核定义和证据不足。无权或失效继续阻断。仅凭 certified=false 不能推断是兜底，续问按 plan_mode 判断并重新授权。导出遵循 05 §4.9 的脱敏规则。
+> 验收矩阵为已审核 IR 返回 true，草稿 IR 和兜底返回 false 且原因不同，失效对象无结果。验证页面与 API 一致。
+
 ```python
 class QueryOptions(BaseModel):
     auto_execute: bool = True
@@ -556,7 +571,7 @@ def run_query(request: QueryRequest, principal: Principal, *, as_of: date | None
 8. 用真实模型（满足 11.6 合规结论后配置）在两个版本上运行 `run --predictor agent`：产出完整报告，记录 `execution_accuracy`、`fallback_ratio`、澄清指标、口径标注覆盖率（第 5 周交付"50 题全链路评测"；数值是否达标在第 6 周验收）。
 9. `ruff`、`mypy`、`pytest`、`pytest -m integration` 全部通过；默认测试不访问任何外部模型。
 10. （2026-11-22，检索）值索引中租户 1001 有"华东精密有限公司"时，租户 1001 的问题"华东精密上月的工单数"命中 `customer` 维度（来源 `VALUE`），租户 1002 的同一问题不命中；与某 VERIFIED 样例相近的问题召回该样例并出现在理解请求的 `examples` 数据区；样例依赖的维度被标记 STALE 后不再召回；`ranked_tables` 包含截断前的全部候选；表族成员只在 Level 1 摘要中出现一次（`FakeLLM` 断言请求内容）。
-11. （2026-11-22，投票）`FakeLLM` 脚本：3 个候选中 2 个规划后哈希相同 → 执行多数结果，`candidate_agreement = 2/3`；3 个候选只在指标上各不相同 → `METRIC_DEFINITION` 澄清；只在 `employee` 的角色上不同 → `JOIN_ROLE` 澄清；其他分歧 → 执行候选 1 并带 `LOW_AGREEMENT`；`understanding_samples = 1` 时只调用一次理解。
+11. （2026-11-22，投票）`FakeLLM` 脚本：3 个候选中 2 个规划后哈希相同 → 执行多数结果，`candidate_agreement = 2/3`；3 个候选只在指标上各不相同 → `METRIC_DEFINITION` 澄清；只在 `employee` 的角色上不同 → `JOIN_ROLE` 澄清；其他分歧 → 执行候选 1 并带 `LOW_AGREEMENT`；`understanding_samples = 1` 且未触发补采、重问或重试时只调用一次理解。
 12. （2026-11-22，实体）值索引中有"华东精密有限公司"时，"华东精密"解析为该客户的键，并带"按 … 匹配"警告；没有值索引构建时行为与原规则相同。
 13. （2026-11-22）`export-example` 导出的 YAML 能被 Spec 05 加载，`status = DRAFT`，实体过滤值为空。
 14. （2026-11-24）`httpx.MockTransport`：429 带 `Retry-After: 1` 且时限充足时重试一次成功；`Retry-After` 超过剩余时限时不重试并返回 `LLM_RATE_LIMITED`；剩余时限小于 `llm_timeout_s` 时超时不重试；累计 token 达到 `llm_max_tokens_per_query` 后不再调用模型并返回 `LLM_BUDGET_EXCEEDED`。

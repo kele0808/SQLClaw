@@ -1,6 +1,7 @@
 # Spec 04：Join Graph 关联图
 
 - 状态：已确认（2026-11-20）
+- 2026-12-15 评审：标为“待确认”的建议独立于已确认正文，采纳前不改变现行验收。
 - 日期：2026-11-20
 - 修订记录：
   - 2026-11-22：采纳大 Schema 调研（`docs/research/01-text2sql-sota.md` 建议 5）。`Evidence` 预留 `NAME_MATCH`、`VALUE_INCLUSION`、`QUERY_LOG` 三种推断证据，只能出现在 `CANDIDATE` 边或作为人工确认边的附加证据；4.4 新增校验码 `INFERRED_EVIDENCE_ONLY`；§7 补充表数上百后的路径算法参考。**MVP** 只加枚举值和校验；三种候选生成器属于**阶段 2**。
@@ -169,6 +170,10 @@ def fk_candidates(snapshot: SchemaSnapshot, existing: Sequence[JoinEdge]) -> lis
 - CLI 把候选写到 `semantic_definitions/<model>/joins.candidates.yaml`（不覆盖 `joins.yaml`）。确认人把候选挪进 `joins.yaml`、补全 `join_role`/`confirmed_by`/`confirmed_at`、改为 `VERIFIED`，然后提 PR。外键以外的关系（本合成库中的大多数）由确认人直接手写。
 
 ### 4.4 J4 加载与校验
+
+> **评审建议 · 关联基数证据（待确认）**
+>
+> Spec 02 标记为键项不完整的索引不能提供 PK/UK 证据。若唯一索引含一个普通列和一个未知表达式，不能仅凭普通列把关联升级为 VERIFIED。保留独立人工确认的既有流程。
 
 ```python
 @dataclass(frozen=True)

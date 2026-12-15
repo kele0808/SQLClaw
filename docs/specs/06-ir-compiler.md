@@ -1,6 +1,7 @@
 # Spec 06：Query IR v2、规划器与版本感知 SQL 编译器
 
 - 状态：已确认（2026-11-20）
+- 2026-12-15 评审：标为“待确认”的建议独立于已确认正文，采纳前不改变现行验收。
 - 日期：2026-11-20
 - 修订记录：
   - 2026-11-22：采纳大 Schema 调研（`docs/research/01-text2sql-sota.md` 建议 4、5 与 §3.3）。4.2 新增公开函数 `canonical_ir_hash()`，供 Spec 08 多候选 IR 投票；新增 Q9「开工前的 IR 可表达性标注」（结果写入 Spec 03 题目字段 `ir_expressibility`）；§7 记录阶段 2 的替代方案"LLM 在语义视图上写 SQL、由 SQLGlot 展开"。`canonical_ir_hash` 与 Q9 属于 **MVP**，替代方案属于**阶段 2**（是否启用以评测数据决定）。
@@ -513,6 +514,10 @@ def capability_violations(tree: exp.Expression, caps: Capabilities) -> list[str]
 5.7.x：`cte=False, window_functions=False, max_execution_time=True, explain_analyze=False`；8.0.x：`cte=True, window_functions=True, max_execution_time=True, explain_analyze=(version >= (8,0,18))`。`compile_plan` 输出后用 SQLGlot 解析自身结果并调用 `capability_violations`，有违规即 `CompilerInvariantError`。Spec 07 对所有 SQL（含兜底）复用同一函数。
 
 ### 4.10 Q5 血缘与口径
+
+> **评审建议 · 认证依赖证据（待确认）**
+>
+> 从最终规划结果展开实际使用的指标、分子分母、维度、枚举、关联边与默认过滤依赖，向 08 传递对象身份、版本和审核状态。缓存命中也须提供相同证据。缺证据不得推断已认证，STALE 和权限按原规则阻断。
 
 - 每个指标一条 `MetricLineage`：`source_tables`/`source_columns` 包含度量列、过滤列、时间字段及路径上的连接列；`aggregation` 为规范化的聚合文本（预聚合写成 `AVG(SUM(t_work_process.duration) PER t_work_order)`）；`filters` 包括默认过滤；`metadata_release_id` 取 `ctx.bundle.release_id`。
 - `CompiledQuery.assumptions` 与 `Planned.ir.assumptions` 相同；面向用户的口径文案由 Spec 08 拼装。

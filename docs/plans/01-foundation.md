@@ -2623,6 +2623,8 @@ git commit -m "feat(jobs): add postgres queue with skip-locked claim, backoff an
 
 ### Task 9: Worker loop, handler registry, and signals (F6 worker)
 
+> **维护说明**。下方为初版代码。接入长任务前按 [Spec 01 §4.6](../specs/01-foundation.md) 补齐已确认的心跳、独立续租事务和 attempt 校验。最终写入保护与崩溃耗尽次数的验收见同节待确认建议。
+
 **Files:**
 - Create: `src/text2sql/jobs/worker.py`, `apps/worker/main.py`
 - Test: `tests/unit/test_worker.py`, `tests/integration/test_worker.py`
