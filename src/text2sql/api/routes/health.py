@@ -6,7 +6,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 
-from text2sql.common.errors import NOT_READY, error_body
+from text2sql.api.errors import error_body
+from text2sql.core.errors import NOT_READY
 from text2sql.db import business, system
 
 logger = logging.getLogger(__name__)

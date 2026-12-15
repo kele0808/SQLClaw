@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 
 from tests.metadata_factories import make_column, make_server, make_snapshot_data, make_table
-from text2sql.common.errors import AppError
+from text2sql.core.errors import AppError
 from text2sql.metadata.snapshot import (
     ColumnInfo,
     SchemaSnapshot,

@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from text2sql.common.config import Settings, get_settings
+from text2sql.core.config import Settings, get_settings
 
 
 def test_defaults_and_required_urls() -> None:

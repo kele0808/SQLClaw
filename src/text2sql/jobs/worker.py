@@ -8,11 +8,11 @@ from collections.abc import Callable
 from types import FrameType
 from typing import Any
 
-from text2sql.common.config import get_settings
-from text2sql.common.logging import configure_logging
-from text2sql.common.tracing import new_trace_id, reset_trace_id, set_trace_id
+from text2sql.core.config import get_settings
 from text2sql.db.system import session_scope
 from text2sql.jobs.queue import NonRetryableJobError, claim, complete, fail
+from text2sql.observability.logging import configure_logging
+from text2sql.observability.trace_context import new_trace_id, reset_trace_id, set_trace_id
 
 logger = logging.getLogger(__name__)
 

@@ -2,7 +2,9 @@
 
 一个面向生产环境的 Text2SQL Agent：用户用自然语言提问，系统理解业务语义、规划查询、生成并校验 SQL，在受控环境中安全执行，并返回可追溯的结果。
 
-> **当前状态（2026-11-24）：实现阶段，第 1 周。** 设计文档为 `docs/architecture.md` 与 `docs/specs/00～09`；Spec 01（工程基础：配置、日志与 `trace_id`、API 骨架、系统库与业务库连接、PostgreSQL 任务队列与 worker、Compose）已实现；Spec 02（元数据目录）按 `docs/plans/02-metadata.md` 进行中，Task 1～5（spec 修订、配置与错误码、注释注入检测、快照领域模型与内容哈希、MySQL 采集器）已完成，下一步是 Task 6（在 MySQL 5.7 / 8.0 上建夹具库做采集集成测试）。仓库 2026-11-23 由 `text2sql` 更名为 SQLClaw，Python 包名 `text2sql` 与环境变量前缀 `T2S_` 保持不变。
+> **当前状态（2026-12-15）**。Spec 01 已实现工程基础，任务续租与心跳待补（见 Spec 01 §4.6）。Spec 02 已有 Task 1～8 的代码与测试，涵盖 MySQL 元数据采集、目录模型、迁移和对象身份分配。下一步是 [Spec 02 实施计划](docs/plans/02-metadata.md)中的 Task 9 快照仓库。Agent 接口目前只提供 Echo。
+
+仓库 2026-11-23 由 `text2sql` 更名为 SQLClaw，Python 包名 `text2sql` 与环境变量前缀 `T2S_` 保持不变。
 
 ## 核心思路
 
@@ -17,7 +19,7 @@
 - **Secure Execution Gateway**：只读副本 + 租户视图/账号作为第一道防线，AST 改写作为第二道防线；禁止 `EXPLAIN ANALYZE`，字段脱敏，全量审计，配套绕过测试集。
 - **Evaluation**：从第 1 周起建设 50 题验收集，按执行结果比对评测，自动回归。
 
-## 架构图
+## 目标架构图
 
 模块按 `docs/specs/01～09` 划分，括号里是 Spec 编号与小节；详细设计见 [架构方案](docs/architecture.md)，跨 Spec 的不变量见 [Spec 00](docs/specs/00-contracts.md)。
 
@@ -183,7 +185,9 @@ flowchart TB
 
 MVP 之后分三个阶段：稳定与扩展（第 7～10 周）、规模化（第 11～16 周）、平台化（第 16 周以后）。详见架构文档第二十三章。
 
-## 本地开发
+## 开发环境与基础检查
+
+包职责、命名、类型注解、异常处理和分层测试见 [Spec 00 §8 Python 工程规范](docs/specs/00-contracts.md#8-python-工程规范)。
 
 需要 Python 3.12 和 [uv](https://docs.astral.sh/uv/)。
 
@@ -191,6 +195,7 @@ MVP 之后分三个阶段：稳定与扩展（第 7～10 周）、规模化（�
 uv sync                # 创建 .venv 并安装依赖
 uv run pytest          # 运行测试
 uv run ruff check .    # 代码检查
+uv run ruff format --check .  # 格式检查
 uv run mypy            # 类型检查
 ```
 
@@ -209,11 +214,19 @@ uv run mypy            # 类型检查
 ```
 apps/api/            # API 入口（apps.api.main:app）
 apps/worker/         # worker 入口
-src/text2sql/        # common（配置、日志、追踪、错误码）、api、db、jobs（队列与 worker）、
-                     # agent（LangGraph 挂载点，Spec 08 前为 echo 空图）、metadata（快照模型、MySQL 采集器）、security（prompt_guard）
+src/text2sql/
+  core/              # Settings、AppError 和统一错误码
+  observability/     # JSON 日志、trace_id 上下文
+  api/               # FastAPI 工厂、中间件、路由和 HTTP 错误响应
+  db/                # 系统库与只读业务库连接、基础 ORM 模型
+  jobs/              # PostgreSQL 队列与 worker
+  agent/             # LangGraph 挂载点，Spec 08 前只提供 echo
+  metadata/          # 快照模型、MySQL 采集器、目录模型和对象身份
+  security/          # 注释注入检测
 migrations/          # Alembic 迁移
 deployment/          # Docker Compose：PostgreSQL 16、MySQL 5.7、MySQL 8.0
-tests/               # unit、integration
+tests/unit/          # 按 src/text2sql 下的模块分组
+tests/integration/   # 数据库、队列和服务集成测试
 docs/                # architecture、specs、plans、research、learning
 ```
 

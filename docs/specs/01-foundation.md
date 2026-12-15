@@ -39,17 +39,19 @@
 
 ## 3. 目录与文件
 
-代码位于 `src/text2sql/`（架构文档第十八章中的 `src/<module>/` 对应 `src/text2sql/<module>/`）。
+2026-12-15 按架构第十八章调整包路径。`core` 提供配置与应用异常，`observability` 管理日志与追踪上下文，HTTP 错误响应只在 `api` 组装。
 
 ```
 src/text2sql/
-├── common/
+├── core/
 │   ├── config.py          # F1 Settings
-│   ├── logging.py         # F2 日志配置
-│   ├── tracing.py         # F2 trace_id 上下文
 │   └── errors.py          # F3 AppError 与错误码
+├── observability/
+│   ├── logging.py         # F2 日志配置
+│   └── trace_context.py   # F2 trace_id 上下文
 ├── api/
 │   ├── app.py             # F3 create_app()
+│   ├── errors.py          # F3 HTTP 异常处理与响应体
 │   ├── middleware.py      # F2 TraceIdMiddleware
 │   └── routes/
 │       ├── health.py      # F3 /healthz /readyz
@@ -68,7 +70,7 @@ src/text2sql/
 migrations/                # F4 Alembic
 deployment/compose.yaml    # F8
 .env.example               # F1
-tests/unit/ …
+tests/unit/                # 按 core、observability、api、db、jobs、agent 等模块分组
 tests/integration/ …
 ```
 
@@ -78,7 +80,7 @@ tests/integration/ …
 
 ### 4.1 F1 配置
 
-`text2sql.common.config.Settings`（`BaseSettings`，前缀 `T2S_`，读取 `.env`）：
+`text2sql.core.config.Settings`（`BaseSettings`，前缀 `T2S_`，读取 `.env`）：
 
 | 字段 | 环境变量 | 类型 | 默认值 |
 | --- | --- | --- | --- |
@@ -99,7 +101,7 @@ tests/integration/ …
 ### 4.2 F2 日志与追踪
 
 - 使用标准库 `logging` + 自定义 JSON Formatter（不引入额外日志库）。每条日志字段：`ts`（ISO8601，UTC）、`level`、`logger`、`msg`、`trace_id`、以及 `extra` 中的键。
-- `trace_id` 存在 `contextvars.ContextVar` 中（`text2sql.common.tracing`），提供 `get_trace_id()`、`set_trace_id()`、`new_trace_id()`（32 位十六进制，`uuid4().hex`）。
+- `trace_id` 存在 `contextvars.ContextVar` 中（`text2sql.observability.trace_context`），提供 `get_trace_id()`、`set_trace_id()`、`new_trace_id()`（32 位十六进制，`uuid4().hex`）。
 - `TraceIdMiddleware`：读取请求头 `X-Trace-Id`；若存在且匹配 `^[A-Za-z0-9-]{8,64}$` 则沿用，否则生成新的；写入响应头 `X-Trace-Id`；请求结束后重置上下文。
 - 请求日志：每个请求结束时输出一条 `http_request`，含方法、路径、状态码、耗时毫秒。
 - 任务队列中的 Job 记录创建时的 `trace_id`，worker 执行时恢复该 `trace_id`，保证异步链路可追溯。

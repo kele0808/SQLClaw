@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import Engine, create_engine, make_url, text
 
 from tests.integration.conftest import MYSQL_TARGETS, require_env
-from text2sql.common.config import get_settings
+from text2sql.core.config import get_settings
 from text2sql.db import business
 
 METADATA_TABLES = (

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from text2sql.common.config import get_settings
+from text2sql.core.config import get_settings
 from text2sql.db import business, system
 
 UNIT_SYSTEM_DB_URL = "postgresql+psycopg://unit:unit@127.0.0.1:1/unit"

@@ -10,8 +10,8 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 from text2sql.api.app import create_app
-from text2sql.common.errors import AppError
-from text2sql.common.logging import JsonFormatter
+from text2sql.core.errors import AppError
+from text2sql.observability.logging import JsonFormatter
 
 
 class _Payload(BaseModel):

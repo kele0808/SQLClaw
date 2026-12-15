@@ -40,7 +40,9 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "S", "N"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "tests"]
+files = ["src", "apps", "migrations", "tests"]
+mypy_path = "$MYPY_CONFIG_FILE_DIR/src"
+explicit_package_bases = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

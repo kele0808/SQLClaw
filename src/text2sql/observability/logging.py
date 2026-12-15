@@ -4,7 +4,7 @@ import sys
 from datetime import UTC, datetime
 from typing import Any
 
-from text2sql.common.tracing import get_trace_id
+from text2sql.observability.trace_context import get_trace_id
 
 _RESERVED_ATTRS = frozenset(vars(logging.LogRecord("", 0, "", 0, "", None, None))) | {
     "message",

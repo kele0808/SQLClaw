@@ -2,8 +2,8 @@ import io
 import json
 import logging
 
-from text2sql.common.logging import JsonFormatter, configure_logging
-from text2sql.common.tracing import reset_trace_id, set_trace_id
+from text2sql.observability.logging import JsonFormatter, configure_logging
+from text2sql.observability.trace_context import reset_trace_id, set_trace_id
 
 
 def _capture(name: str) -> tuple[logging.Logger, io.StringIO, logging.Handler]:

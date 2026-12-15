@@ -128,7 +128,7 @@ set -a && source .env.example && set +a && uv run pytest -m integration tests/in
 - 不可重试的错误直接失败，错误信息被截断到 2000 字符；
 - 不存在的 id 抛出 `JobNotFoundError`。
 
-参数校验这类不需要数据库的规则，放在 `tests/unit/test_queue_rules.py`。
+参数校验这类不需要数据库的规则，放在 `tests/unit/jobs/test_queue_rules.py`。
 
 ## 推荐阅读顺序
 

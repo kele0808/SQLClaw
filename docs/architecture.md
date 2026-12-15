@@ -2386,25 +2386,39 @@ Retrieval Cache 和 Query Result Cache 放到阶段 4。届时缓存键必须包
 
 # **十八、工程目录最终设计**
 
-建议最终工程采用如下结构：
+Python 使用 src 布局，包名保持 `text2sql`。下面同时列出现有模块和规划模块，按需创建目录。依赖边界、代码风格与质量检查见 [Spec 00 §8](specs/00-contracts.md#8-python-工程规范)。
+
+**2026-12-15 目录修订**。可复用代码位于 `src/text2sql/`，`apps/` 只装配和启动进程。依赖方向如下。
+
+- `core` 定义配置、应用异常和统一错误码，不依赖 API、数据库、任务或业务模块。业务规则、DTO 和模型由各自模块维护。
+- `observability` 负责结构化日志和请求上下文。使用方传入日志级别，导入模块时不读取配置或初始化日志。
+- `api` 负责 HTTP 路由、中间件和错误响应。Worker、CLI、迁移及业务模块可直接使用基础包，无需导入 FastAPI 应用或 `apps`。
+- 单元测试按被测模块放在 `tests/unit/<module>/`。跨模块、数据库和部署相关测试放在 `tests/integration/`。
 
 ```
-text2sql-agent/
+SQLClaw/
 │
 ├── apps/
-│   ├── api/
-│   │   ├── main.py
-│   │   ├── routes/
-│   │   └── middleware/
-│   │
-│   ├── worker/
-│   │   ├── schema_sync.py
-│   │   ├── embedding_worker.py
-│   │   └── evaluation_worker.py
-│   │
+│   ├── api/main.py
+│   ├── worker/main.py
 │   └── frontend/
 │
-├── src/
+├── src/text2sql/
+│   ├── core/
+│   │   ├── config.py
+│   │   └── errors.py
+│   ├── api/
+│   │   ├── app.py
+│   │   ├── errors.py
+│   │   ├── middleware.py
+│   │   └── routes/
+│   ├── db/
+│   │   ├── system.py
+│   │   ├── business.py
+│   │   └── models/
+│   ├── jobs/
+│   │   ├── queue.py
+│   │   └── worker.py
 │   │
 │   ├── agent/
 │   │   ├── graph.py
@@ -2492,15 +2506,11 @@ text2sql-agent/
 │   │   ├── comparison.py
 │   │   └── reports.py
 │   │
-│   ├── observability/
-│   │   ├── tracing.py
-│   │   ├── metrics.py
-│   │   └── logging.py
-│   │
-│   └── common/
-│       ├── config.py
-│       ├── exceptions.py
-│       └── schemas.py
+│   └── observability/
+│       ├── logging.py
+│       ├── trace_context.py      # 当前的 ContextVar 请求标识
+│       ├── tracing.py            # 后续 OpenTelemetry
+│       └── metrics.py
 │
 ├── prompts/
 │   ├── understanding.yaml
@@ -2537,7 +2547,7 @@ text2sql-agent/
 
 这里是逻辑模块目录，不意味着每个目录都必须在 MVP 第一周实现。
 
-**修订：** MVP 阶段不建 `src/retrieval/vector`、`src/retrieval/reranker`、`apps/worker/embedding_worker.py` 和 `src/observability/tracing.py`（OpenTelemetry），`retrieval/` 只实现 Schema 摘要 + 关键词匹配（8.5）；`apps/worker/` 改用 PostgreSQL 队列。指标定义 YAML 建议放在独立的 `semantic_definitions/` 目录并走 Pull Request 审核（7.4）。
+**修订：** MVP 阶段不建 `src/text2sql/retrieval/vector`、`src/text2sql/retrieval/reranker`、`apps/worker/embedding_worker.py` 和 `src/text2sql/observability/tracing.py`（OpenTelemetry），`retrieval/` 只实现 Schema 摘要 + 关键词匹配（8.5）；`apps/worker/` 改用 PostgreSQL 队列。指标定义 YAML 建议放在独立的 `semantic_definitions/` 目录并走 Pull Request 审核（7.4）。
 
 # **十九、数据库表与版本设计**
 
