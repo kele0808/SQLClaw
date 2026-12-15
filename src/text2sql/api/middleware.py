@@ -5,8 +5,9 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from text2sql.common.errors import INTERNAL_ERROR, error_body
-from text2sql.common.tracing import (
+from text2sql.api.errors import error_body
+from text2sql.core.errors import INTERNAL_ERROR
+from text2sql.observability.trace_context import (
     is_valid_trace_id,
     new_trace_id,
     reset_trace_id,

@@ -1,6 +1,6 @@
 import re
 
-from text2sql.common.tracing import (
+from text2sql.observability.trace_context import (
     get_trace_id,
     is_valid_trace_id,
     new_trace_id,

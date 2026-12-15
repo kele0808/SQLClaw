@@ -84,9 +84,9 @@ def run_once(*, lease_s: int) -> bool:
     log_extra: dict[str, Any] = {"job_id": job_id, "kind": kind}
 ```
 
-- `tracing.py` 里的 `_trace_id` 是一个 `ContextVar`。`set_trace_id` 调用 `_trace_id.set(...)`，返回一个 `Token`，记录的是设置之前的旧值。
+- `observability/trace_context.py` 里的 `_trace_id` 是一个 `ContextVar`。`set_trace_id` 调用 `_trace_id.set(...)`，返回一个 `Token`，记录的是设置之前的旧值。
 - `trace_id or new_trace_id()`：入队时没有 trace_id（比如直接用 SQL 插入的任务），就新生成一个。
-- 设置之后，这个线程里所有日志都会被 `logging.py` 的 formatter 自动加上 `trace_id` 字段。对应的测试是集成测试 `test_worker_restores_enqueue_trace_id`。
+- 设置之后，这个线程里所有日志都会被 `observability/logging.py` 的 formatter 自动加上 `trace_id` 字段。对应的测试是集成测试 `test_worker_restores_enqueue_trace_id`。
 - `time.perf_counter()` 是单调计时器，专门用来测耗时，不受系统时间被调整的影响。
 
 ### 3.3 分派与结果处理
@@ -152,7 +152,7 @@ def run_worker(stop_event: threading.Event) -> None:
             stop_event.wait(settings.job_poll_interval_s)
 ```
 
-- `settings.job_lease_s` 默认是 300 秒，`job_poll_interval_s` 默认是 1.0 秒，见 `common/config.py`。可以用环境变量 `T2S_JOB_LEASE_S` 和 `T2S_JOB_POLL_INTERVAL_S` 覆盖。
+- `settings.job_lease_s` 默认是 300 秒，`job_poll_interval_s` 默认是 1.0 秒，见 `core/config.py`。可以用环境变量 `T2S_JOB_LEASE_S` 和 `T2S_JOB_POLL_INTERVAL_S` 覆盖。
 - `run_once` 里处理函数的异常已经在内部处理掉了。能逃到这一层的，是 `claim` 或 `complete` 本身的数据库异常，比如 PostgreSQL 重启。这里只记日志、不退出，下一轮会再试一次。
 - `processed = False`：出错之后也走等待分支，避免数据库挂着的时候进入无间隔的死循环，把日志刷爆。
 - `stop_event.wait(timeout)` 会阻塞，直到事件被 `set()` 或者超时，所以收到停止信号时能立刻醒来。换成 `time.sleep` 的话，最坏要多等一整个轮询间隔。
@@ -217,7 +217,7 @@ if __name__ == "__main__":
 
 ## 7. 测试是怎么写的
 
-### 单元测试：`tests/unit/test_worker.py`
+### 单元测试：`tests/unit/jobs/test_worker.py`
 
 不连数据库，用 `monkeypatch.setattr` 把 worker 模块里的依赖换成假的：
 

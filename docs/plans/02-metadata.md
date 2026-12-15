@@ -23,7 +23,7 @@
 4. **集成测试夹具需要建表权限。** 验收 2 要「测试内建的 3 张表夹具」，但 `t2s_ro` 只有 SELECT（已用 `SHOW GRANTS` 确认），现有 `.env.example` 也只有 `t2s_ro` 的测试 URL。
    （方案：新增 `T2S_TEST_MYSQL57_ADMIN_URL` / `T2S_TEST_MYSQL80_ADMIN_URL`（root，本机账号），夹具用 root 在独立库 `t2s_meta_fixture` 建表、授 `t2s_ro` SELECT、测完删库；不改 `t2s_business`，不改 Compose 和 init 脚本。已确认 PyMySQL 能用 root 连上两个容器。）
 5. **错误码不全。** spec 只给了 `METADATA_NO_DATABASE`、`METADATA_UNSUPPORTED_VERSION`、`METADATA_TOO_LARGE`、`RELEASE_GATE_REQUIRED`（409），没给前三个的 HTTP 状态，也没覆盖「快照/release 不存在」等情况。
-   （方案：新增 `METADATA_SNAPSHOT_NOT_FOUND` 404、`METADATA_OBJECT_NOT_FOUND` 404、`RELEASE_NOT_FOUND` 404、`RELEASE_INVALID` 409、`STALE_MARK_NOT_FOUND` 404；采集类错误用 422。全部放在 `text2sql.common.errors`，与 Spec 01 的错误码同处。）
+   （方案：新增 `METADATA_SNAPSHOT_NOT_FOUND` 404、`METADATA_OBJECT_NOT_FOUND` 404、`RELEASE_NOT_FOUND` 404、`RELEASE_INVALID` 409、`STALE_MARK_NOT_FOUND` 404；采集类错误用 422。全部放在 `text2sql.core.errors`，与 Spec 01 的错误码同处。）
 6. **worker 怎么知道 `metadata.sync`。** spec 只说 `@register("metadata.sync")`，但 Spec 01 的 worker 只 import 自己，`metadata/jobs.py` 不被导入就不会注册。
    （方案：`text2sql.jobs.worker` 加 `HANDLER_MODULES = ("text2sql.metadata.jobs",)` 和 `load_handler_modules()`，`main()` 启动时调用。）
 7. **`move_pointer` 首次激活的并发。** spec 写「`SELECT … FOR UPDATE` 锁住指针行（不存在则插入）」，但行不存在时 `FOR UPDATE` 锁不住东西，两个线程会同时插入，一个撞主键，验收 8 不稳定。
@@ -85,8 +85,8 @@
 | Path | Responsibility | Task |
 | --- | --- | --- |
 | `docs/specs/02-metadata.md` | 按待确认修订 | 1 |
-| `src/text2sql/common/config.py`, `.env.example` | `datasource_id`、`value_index_*`；admin 测试 URL | 2, 6 |
-| `src/text2sql/common/errors.py` | 元数据与值索引错误码 | 2 |
+| `src/text2sql/core/config.py`, `.env.example` | `datasource_id`、`value_index_*`；admin 测试 URL | 2, 6 |
+| `src/text2sql/core/errors.py` | 元数据与值索引错误码 | 2 |
 | `src/text2sql/security/__init__.py`, `src/text2sql/security/prompt_guard.py` | 注释注入规则 | 3 |
 | `src/text2sql/metadata/__init__.py`, `src/text2sql/metadata/snapshot.py` | frozen 领域模型、版本解析、内容哈希 | 4 |
 | `tests/metadata_factories.py` | 测试造数（单元 + 集成共用） | 4 |
@@ -106,7 +106,7 @@
 | `src/text2sql/metadata/jobs.py`, `src/text2sql/jobs/worker.py` | `run_sync`、`run_value_index`、两个队列任务；worker 加载 handler 模块 | 17 |
 | `src/text2sql/metadata/__main__.py`, `src/text2sql/metadata/cli.py` | CLI（含 `structure`、`values`） | 18 |
 | `README.md`, `AGENTS.md` | 文档 | 19 |
-| `tests/unit/security/*`, `tests/unit/metadata/*`, `tests/integration/metadata/*`, `tests/unit/test_config.py`, `tests/integration/test_migrations.py` | 测试 | 2–18 |
+| `tests/unit/security/*`, `tests/unit/metadata/*`, `tests/integration/metadata/*`, `tests/unit/core/test_config.py`, `tests/integration/test_migrations.py` | 测试 | 2–18 |
 
 新表（迁移 0002）：`metadata_datasource`、`metadata_snapshot`、`metadata_table`、`metadata_column`、`metadata_index`、`metadata_foreign_key`、`metadata_view`、`metadata_object_identity`、`metadata_comment_review`、`metadata_release`、`metadata_release_pointer`、`metadata_release_event`、`metadata_stale_mark`、`metadata_value_build`、`metadata_value_column`、`metadata_value`（共 16 张）；PG 扩展 `pg_trgm`；PG 函数 `metadata_snapshot_immutable()`、`metadata_release_components_immutable()`。
 
@@ -190,20 +190,20 @@ git push origin main
 ### Task 2: `Settings.datasource_id`、值索引配置、元数据错误码、`.env.example`（spec 4.1、4.12）
 
 **Files:**
-- Modify: `src/text2sql/common/config.py`, `src/text2sql/common/errors.py`, `.env.example`
-- Test: `tests/unit/test_config.py`
+- Modify: `src/text2sql/core/config.py`, `src/text2sql/core/errors.py`, `.env.example`
+- Test: `tests/unit/core/test_config.py`
 
 **Interfaces:**
 - Consumes: Spec 01 的 `Settings`、`get_settings()`、`AppError(code, message, status_code)`。
 - Produces:
   - `Settings.datasource_id: str`，默认 `"local"`，必须匹配 `^[a-z0-9_]{1,64}$`（环境变量 `T2S_DATASOURCE_ID`）。
   - 值索引配置（spec 4.1 / 4.11）：`value_index_max_distinct: int = 5000`、`value_index_max_rows: int = 2_000_000`、`value_index_max_value_length: int = 128`、`value_index_timeout_ms: int = 3000`、`value_index_tenant_column: str = "tenant_id"`（空串 = 单租户库）。
-  - `text2sql.common.errors` 新常量：`METADATA_NO_DATABASE`、`METADATA_UNSUPPORTED_VERSION`、`METADATA_TOO_LARGE`、`METADATA_SNAPSHOT_NOT_FOUND`、`METADATA_OBJECT_NOT_FOUND`、`RELEASE_NOT_FOUND`、`RELEASE_INVALID`、`RELEASE_GATE_REQUIRED`、`STALE_MARK_NOT_FOUND`、`VALUE_INDEX_NOT_FOUND`（值等于名字）。
+  - `text2sql.core.errors` 新常量：`METADATA_NO_DATABASE`、`METADATA_UNSUPPORTED_VERSION`、`METADATA_TOO_LARGE`、`METADATA_SNAPSHOT_NOT_FOUND`、`METADATA_OBJECT_NOT_FOUND`、`RELEASE_NOT_FOUND`、`RELEASE_INVALID`、`RELEASE_GATE_REQUIRED`、`STALE_MARK_NOT_FOUND`、`VALUE_INDEX_NOT_FOUND`（值等于名字）。
   - 没有新增 `lru_cache` 函数，所以 `tests/conftest.py` 的 `_CACHED_FUNCS` 不变。
 
 - [ ] **Step 1: Write the failing Settings tests**
 
-Append to `tests/unit/test_config.py`:
+Append to `tests/unit/core/test_config.py`:
 
 ```python
 def test_datasource_id_default_and_override(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -234,10 +234,10 @@ def test_value_index_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
 
 - [ ] **Step 2: Run tests to verify they fail**
 
-Run: `uv run pytest tests/unit/test_config.py -v`
+Run: `uv run pytest tests/unit/core/test_config.py -v`
 Expected: `test_datasource_id_default_and_override` FAIL：`AttributeError: 'Settings' object has no attribute 'datasource_id'`；`test_value_index_defaults` FAIL：`AttributeError: … 'value_index_max_distinct'`；5 个参数化用例 FAIL：`Failed: DID NOT RAISE ValidationError`（`extra="ignore"` 把未知变量吞掉了）。
 
-- [ ] **Step 3: Modify `src/text2sql/common/config.py`**
+- [ ] **Step 3: Modify `src/text2sql/core/config.py`**
 
 第 4 行导入改为：
 
@@ -263,7 +263,7 @@ from pydantic import Field, SecretStr
 
 `pattern` 由 pydantic 在读取环境变量时校验，不合法直接 `ValidationError`，进程起不来；比在采集时才发现要早。值索引的配置都有默认值，`.env.example` 不用加；`value_index_timeout_ms` 是 MySQL 服务端的 `MAX_EXECUTION_TIME`，必须小于 Spec 01 的客户端读超时 `business_db_timeout_s`（5 s），否则客户端先断开，拿不到「超时」这个可识别的错误码。
 
-- [ ] **Step 4: Modify `src/text2sql/common/errors.py`**
+- [ ] **Step 4: Modify `src/text2sql/core/errors.py`**
 
 在 `NOT_READY = "NOT_READY"` 下面加：
 
@@ -296,7 +296,7 @@ T2S_DATASOURCE_ID=local_mysql80
 
 - [ ] **Step 6: Run tests to verify they pass**
 
-Run: `uv run pytest tests/unit/test_config.py -v`
+Run: `uv run pytest tests/unit/core/test_config.py -v`
 Expected: `14 passed`。
 
 - [ ] **Step 7: Quality gates**
@@ -307,8 +307,8 @@ Expected: `N files left unchanged`（或 reformatted 后再跑一次无变化）
 - [ ] **Step 8: Commit and push**
 
 ```bash
-git add src/text2sql/common/config.py src/text2sql/common/errors.py .env.example tests/unit/test_config.py
-git commit -m "feat(common): add datasource_id and value index settings and metadata error codes"
+git add src/text2sql/core/config.py src/text2sql/core/errors.py .env.example tests/unit/core/test_config.py
+git commit -m "feat(core): add datasource_id and value index settings and metadata error codes"
 git push origin main
 ```
 
@@ -688,7 +688,7 @@ from uuid import uuid4
 import pytest
 
 from tests.metadata_factories import make_column, make_server, make_snapshot_data, make_table
-from text2sql.common.errors import AppError
+from text2sql.core.errors import AppError
 from text2sql.metadata.snapshot import (
     ColumnInfo,
     SchemaSnapshot,
@@ -848,7 +848,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from text2sql.common.errors import METADATA_UNSUPPORTED_VERSION, AppError
+from text2sql.core.errors import METADATA_UNSUPPORTED_VERSION, AppError
 
 ObjectType = Literal["TABLE", "COLUMN", "EDGE", "METRIC", "DIMENSION", "ENUM"]
 
@@ -1103,7 +1103,7 @@ from typing import Any
 
 import pytest
 
-from text2sql.common.errors import AppError
+from text2sql.core.errors import AppError
 from text2sql.metadata.collector import mysql
 from text2sql.metadata.collector.mysql import RawMetadata, build_snapshot
 
@@ -1398,7 +1398,7 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine, text
 
-from text2sql.common.errors import METADATA_NO_DATABASE, METADATA_TOO_LARGE, AppError
+from text2sql.core.errors import METADATA_NO_DATABASE, METADATA_TOO_LARGE, AppError
 from text2sql.metadata.snapshot import (
     ColumnData,
     ForeignKeyInfo,
@@ -1764,7 +1764,7 @@ import pytest
 from sqlalchemy import Engine, create_engine, make_url, text
 
 from tests.integration.conftest import MYSQL_TARGETS, require_env
-from text2sql.common.config import get_settings
+from text2sql.core.config import get_settings
 from text2sql.db import business
 
 FIXTURE_DB = "t2s_meta_fixture"
@@ -2605,8 +2605,8 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 
 import text2sql.metadata.catalog.models  # noqa: F401  (registers Spec 02 tables on Base.metadata)
-from text2sql.common.config import get_settings
-from text2sql.common.logging import configure_logging
+from text2sql.core.config import get_settings
+from text2sql.observability.logging import configure_logging
 from text2sql.db.models import Base
 ```
 
@@ -3497,7 +3497,7 @@ import pytest
 from sqlalchemy import Engine, select
 
 from tests.metadata_factories import make_column, make_snapshot_data, sample_tables
-from text2sql.common.errors import AppError
+from text2sql.core.errors import AppError
 from text2sql.db.system import session_scope
 from text2sql.metadata.catalog.models import MetadataDatasource, MetadataObjectIdentity
 from text2sql.metadata.catalog.repository import (
@@ -3642,8 +3642,8 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from text2sql.common.errors import METADATA_SNAPSHOT_NOT_FOUND, AppError
-from text2sql.common.tracing import get_trace_id
+from text2sql.core.errors import METADATA_SNAPSHOT_NOT_FOUND, AppError
+from text2sql.observability.trace_context import get_trace_id
 from text2sql.metadata.catalog.models import (
     MetadataColumn,
     MetadataDatasource,
@@ -4240,8 +4240,8 @@ from sqlalchemy import Engine, select, text
 from sqlalchemy.exc import DBAPIError
 
 from tests.metadata_factories import make_snapshot_data
-from text2sql.common.config import get_settings
-from text2sql.common.errors import AppError
+from text2sql.core.config import get_settings
+from text2sql.core.errors import AppError
 from text2sql.db.system import session_scope
 from text2sql.metadata.catalog.models import MetadataReleaseEvent, MetadataReleasePointer
 from text2sql.metadata.catalog.repository import save_snapshot
@@ -4413,14 +4413,14 @@ from typing import Literal
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from text2sql.common.config import get_settings
-from text2sql.common.errors import (
+from text2sql.core.config import get_settings
+from text2sql.core.errors import (
     RELEASE_GATE_REQUIRED,
     RELEASE_INVALID,
     RELEASE_NOT_FOUND,
     AppError,
 )
-from text2sql.common.tracing import get_trace_id
+from text2sql.observability.trace_context import get_trace_id
 from text2sql.metadata.catalog.models import (
     MetadataDatasource,
     MetadataRelease,
@@ -4666,7 +4666,7 @@ import pytest
 from sqlalchemy import Engine, func, select
 
 from tests.metadata_factories import make_snapshot_data
-from text2sql.common.errors import AppError
+from text2sql.core.errors import AppError
 from text2sql.db.system import session_scope
 from text2sql.metadata.catalog.models import MetadataStaleMark
 from text2sql.metadata.catalog.repository import save_snapshot
@@ -4763,7 +4763,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from text2sql.common.errors import STALE_MARK_NOT_FOUND, AppError
+from text2sql.core.errors import STALE_MARK_NOT_FOUND, AppError
 from text2sql.metadata.catalog.models import MetadataStaleMark
 from text2sql.metadata.snapshot import ObjectType
 
@@ -6340,7 +6340,7 @@ from datetime import datetime
 from sqlalchemy import bindparam, delete, insert, select, text
 from sqlalchemy.orm import Session
 
-from text2sql.common.tracing import get_trace_id
+from text2sql.observability.trace_context import get_trace_id
 from text2sql.metadata.catalog.models import MetadataValue, MetadataValueBuild, MetadataValueColumn
 from text2sql.metadata.collector.values import CollectedColumn
 from text2sql.metadata.value_index import ColumnDecision, normalize_value, query_terms
@@ -6687,7 +6687,7 @@ import pytest
 from sqlalchemy import Engine
 
 from tests.integration.metadata.conftest import MysqlFixture
-from text2sql.common.errors import AppError
+from text2sql.core.errors import AppError
 from text2sql.db.models import Job
 from text2sql.db.system import session_scope
 from text2sql.jobs import worker
@@ -6866,8 +6866,8 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
-from text2sql.common.config import get_settings
-from text2sql.common.errors import METADATA_SNAPSHOT_NOT_FOUND, AppError
+from text2sql.core.config import get_settings
+from text2sql.core.errors import METADATA_SNAPSHOT_NOT_FOUND, AppError
 from text2sql.db.business import get_business_engine
 from text2sql.db.system import session_scope
 from text2sql.jobs.queue import NonRetryableJobError
@@ -7058,7 +7058,7 @@ def load_handler_modules() -> None:
 
 - [ ] **Step 6: Run unit tests**
 
-Run: `uv run pytest tests/unit/metadata/test_sync_job.py tests/unit/test_worker.py -v`
+Run: `uv run pytest tests/unit/metadata/test_sync_job.py tests/unit/jobs/test_worker.py -v`
 Expected: 全部通过（新增 5 个）。
 
 - [ ] **Step 7: Run integration tests**
@@ -7334,16 +7334,16 @@ from collections.abc import Sequence
 
 from sqlalchemy.orm import Session
 
-from text2sql.common.config import get_settings
-from text2sql.common.errors import (
+from text2sql.core.config import get_settings
+from text2sql.core.errors import (
     METADATA_OBJECT_NOT_FOUND,
     METADATA_SNAPSHOT_NOT_FOUND,
     RELEASE_NOT_FOUND,
     VALUE_INDEX_NOT_FOUND,
     AppError,
 )
-from text2sql.common.logging import configure_logging
-from text2sql.common.tracing import new_trace_id, reset_trace_id, set_trace_id
+from text2sql.observability.logging import configure_logging
+from text2sql.observability.trace_context import new_trace_id, reset_trace_id, set_trace_id
 from text2sql.db.system import session_scope
 from text2sql.metadata.catalog.repository import latest_snapshot_id, list_snapshots, load_snapshot
 from text2sql.metadata.catalog.value_store import latest_value_build, search_values, value_columns

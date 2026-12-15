@@ -14,7 +14,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from text2sql.common.errors import METADATA_UNSUPPORTED_VERSION, AppError
+from text2sql.core.errors import METADATA_UNSUPPORTED_VERSION, AppError
 
 ObjectType = Literal["TABLE", "COLUMN", "EDGE", "METRIC", "DIMENSION", "ENUM"]
 

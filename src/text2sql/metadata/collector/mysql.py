@@ -14,7 +14,7 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine, text
 
-from text2sql.common.errors import METADATA_NO_DATABASE, METADATA_TOO_LARGE, AppError
+from text2sql.core.errors import METADATA_NO_DATABASE, METADATA_TOO_LARGE, AppError
 from text2sql.metadata.snapshot import (
     ColumnData,
     ForeignKeyInfo,

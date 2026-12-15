@@ -6,11 +6,11 @@ from typing import Any
 import pytest
 from sqlalchemy import Engine, func, select, update
 
-from text2sql.common.tracing import get_trace_id, reset_trace_id, set_trace_id
 from text2sql.db.models import Job
 from text2sql.db.system import session_scope
 from text2sql.jobs import worker
 from text2sql.jobs.queue import NonRetryableJobError, enqueue
+from text2sql.observability.trace_context import get_trace_id, reset_trace_id, set_trace_id
 
 pytestmark = pytest.mark.integration
 

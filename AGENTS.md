@@ -33,7 +33,7 @@ All work is split into sub-project specs under `docs/specs/` (01 foundation, 02 
 
 ## Planned layout
 
-See `docs/architecture.md` chapter 18 for the full tree. Top level: `apps/` (api, worker, frontend), `src/` (agent, clarify, llm, metadata, retrieval, graph, semantic, planner, sql, execution, security, evaluation, observability, common), `prompts/`, `tests/`, `docs/`. Metric definitions live as YAML in `semantic_definitions/` and change only through reviewed PRs.
+See `docs/architecture.md` chapter 18 for the full tree. Top level: `apps/` (api, worker, frontend), `src/text2sql/` (core, api, db, jobs, agent, clarify, llm, metadata, retrieval, graph, semantic, planner, sql, execution, security, evaluation, observability), `prompts/`, `tests/`, `docs/`. Metric definitions live as YAML in `semantic_definitions/` and change only through reviewed PRs.
 
 Only create directories when the module is actually being built; the MVP deliberately skips vector retrieval, rerankers, the embedding worker, and OpenTelemetry tracing.
 
@@ -65,7 +65,7 @@ Only create directories when the module is actually being built; the MVP deliber
 
 - Python **3.12** (pinned in `.python-version`; `requires-python = ">=3.12,<3.13"`).
 - Dependencies and the virtualenv are managed with **uv**. Do not use pip, conda, or Poetry, and do not edit `uv.lock` by hand.
-- Package code lives in `src/text2sql/` (src layout). The module paths in `docs/architecture.md` chapter 18 (`src/agent/`, `src/planner/`, ...) map to `src/text2sql/agent/`, `src/text2sql/planner/`, and so on.
+- Package code lives in `src/text2sql/` (src layout). Keep settings and shared error codes in `core/`, logging and trace context in `observability/`, and HTTP error responses in `api/`. Mirror these packages under `tests/unit/`.
 
 ```bash
 uv sync                      # create .venv and install all deps (incl. dev)
@@ -73,13 +73,15 @@ uv add <pkg>                 # add a runtime dependency
 uv add --dev <pkg>           # add a dev dependency
 uv run ruff check .          # lint
 uv run ruff format .         # format (use --check in CI)
-uv run mypy                  # type check (strict, src + tests)
+uv run mypy                  # type check (strict, src + apps + migrations + tests)
 uv run pytest                # run tests
 ```
 
 Before finishing a change, run `uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest` and make sure all four pass.
 
 ## Conventions
+
+- Follow [Spec 00 §8](docs/specs/00-contracts.md#8-python-工程规范) for Python package boundaries, typing, error handling, and the checks applicable to each change.
 
 - Code, identifiers, commit messages, and PR descriptions in English. User-facing text, prompts for Chinese users, and docs under `docs/` may be in Chinese.
 - Keep changes scoped to the current milestone in chapter 23; note out-of-scope ideas in the PR instead of building them.

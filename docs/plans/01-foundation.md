@@ -1,5 +1,7 @@
 # Spec 01 Foundation Implementation Plan
 
+> 本文保留初次实现时的步骤和示例。2026-12-15 目录调整后的代码位置见 [Spec 01 §3](../specs/01-foundation.md#3-目录与文件)。配置与错误码迁至 `core`，日志与追踪迁至 `observability`，错误响应迁至 `api/errors.py`，单元测试按模块分组。
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 按 `docs/specs/01-foundation.md`（状态：已确认）搭好所有后续子项目共用的运行底座：配置、JSON 日志与 `trace_id`、FastAPI 骨架、PostgreSQL（SQLAlchemy 2.x + Alembic）、只读 MySQL 连接、PostgreSQL 任务队列与 worker、LangGraph 挂载点、本地 Docker Compose 与测试分层。不含任何 Text2SQL 业务逻辑。

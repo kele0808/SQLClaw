@@ -4,7 +4,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from text2sql.agent.graph import run_echo
-from text2sql.common.tracing import get_trace_id
+from text2sql.observability.trace_context import get_trace_id
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 

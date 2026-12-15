@@ -7,7 +7,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, text
 
-from text2sql.common.config import get_settings
+from text2sql.core.config import get_settings
 from text2sql.db.system import get_engine
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

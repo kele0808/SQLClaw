@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
-from text2sql.common.tracing import get_trace_id
 from text2sql.jobs import worker
 from text2sql.jobs.queue import NonRetryableJobError
+from text2sql.observability.trace_context import get_trace_id
 
 
 @dataclass

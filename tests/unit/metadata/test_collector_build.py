@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from text2sql.common.errors import AppError
+from text2sql.core.errors import AppError
 from text2sql.metadata.collector import mysql
 from text2sql.metadata.collector.mysql import RawMetadata, build_snapshot
 

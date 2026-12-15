@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from text2sql.common.config import get_settings
+from text2sql.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 

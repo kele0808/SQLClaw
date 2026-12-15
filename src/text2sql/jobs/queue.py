@@ -7,8 +7,8 @@ from typing import Any
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session, aliased
 
-from text2sql.common.tracing import get_trace_id
 from text2sql.db.models import Job
+from text2sql.observability.trace_context import get_trace_id
 
 MAX_ERROR_LENGTH = 2000
 MAX_KIND_LENGTH = 64
