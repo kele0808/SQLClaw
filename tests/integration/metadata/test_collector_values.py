@@ -110,3 +110,14 @@ def test_null_tenant_is_not_a_single_tenant_value(mysql_fixture: MysqlFixture) -
     decisions = plan_value_columns(data.tables, tenant_column="tenant_id", max_rows=1000)
     collected = collect_values(engine, decisions, max_distinct=10, max_length=128, timeout_ms=3000)
     assert next(c.values for c in collected if c.table == "t_tags") == (("1001", "vip"),)
+
+
+def test_identifier_cannot_be_interpreted_as_a_bind_parameter(mysql_fixture: MysqlFixture) -> None:
+    with mysql_fixture.admin.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE t_unusual (tenant_id INT, `:region` VARCHAR(8))")
+    mysql_fixture.execute("INSERT INTO t_unusual VALUES (42, 'east')")
+    engine = get_business_engine()
+    data = collect_snapshot(engine, mysql_fixture.datasource_id)
+    decisions = plan_value_columns(data.tables, tenant_column="tenant_id", max_rows=1000)
+    collected = collect_values(engine, decisions, max_distinct=5, max_length=16, timeout_ms=500)
+    assert next(c.values for c in collected if c.table == "t_unusual") == (("42", "east"),)

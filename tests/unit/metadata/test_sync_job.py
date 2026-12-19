@@ -97,3 +97,22 @@ def test_value_index_job_checks_datasource_and_passes_lists(
 def test_invalid_value_payload_is_not_retried(bad: dict[str, Any]) -> None:
     with pytest.raises(NonRetryableJobError):
         jobs.handle_value_index({"datasource_id": "local", "requested_by": "ops", **bad})
+
+
+def test_value_job_does_not_copy_sql_parameters_into_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import traceback
+
+    from sqlalchemy.exc import StatementError
+
+    from text2sql.core.errors import AppError
+
+    def fail_build(*args: object, **kwargs: object) -> None:
+        raise StatementError("write failed", "INSERT", {"value": "private-fixture"}, Exception())
+
+    monkeypatch.setattr(jobs, "run_value_index", fail_build)
+    with pytest.raises(AppError) as exc:
+        jobs.handle_value_index({"datasource_id": "local", "requested_by": "test"})
+    assert "private-fixture" not in "".join(traceback.format_exception(exc.value))
+    assert exc.value.code == "INTERNAL_ERROR"

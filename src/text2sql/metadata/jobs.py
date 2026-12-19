@@ -6,12 +6,15 @@
 
 import logging
 import time
-from collections.abc import Collection
+from collections.abc import Collection, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from text2sql.core.config import get_settings
-from text2sql.core.errors import METADATA_SNAPSHOT_NOT_FOUND, AppError
+from text2sql.core.errors import INTERNAL_ERROR, METADATA_SNAPSHOT_NOT_FOUND, AppError
 from text2sql.db.business import get_business_engine
 from text2sql.db.system import session_scope
 from text2sql.jobs.queue import NonRetryableJobError
@@ -157,6 +160,17 @@ def run_value_index(
     return result
 
 
+@contextmanager
+def protect_database_errors() -> Iterator[None]:
+    """Keep raw comments and indexed values out of logs and jobs.last_error."""
+    try:
+        yield
+    except SQLAlchemyError as exc:
+        # Driver messages and bind parameters may both contain business data.
+        message = f"metadata database error ({type(exc).__name__})"
+        raise AppError(INTERNAL_ERROR, message, 500) from None
+
+
 def _requester(payload: dict[str, Any]) -> str:
     expected = get_settings().datasource_id
     if payload.get("datasource_id") != expected:
@@ -178,14 +192,16 @@ def _column_keys(payload: dict[str, Any], field: str) -> list[str]:
 
 @register(SYNC_KIND)
 def handle_sync(payload: dict[str, Any]) -> None:
-    run_sync(_requester(payload))
+    with protect_database_errors():
+        run_sync(_requester(payload))
 
 
 @register(VALUE_INDEX_KIND)
 def handle_value_index(payload: dict[str, Any]) -> None:
     """Payload: `datasource_id`, `requested_by`, optional `include` / `exclude` key lists."""
-    run_value_index(
-        _requester(payload),
-        include=_column_keys(payload, "include"),
-        exclude=_column_keys(payload, "exclude"),
-    )
+    with protect_database_errors():
+        run_value_index(
+            _requester(payload),
+            include=_column_keys(payload, "include"),
+            exclude=_column_keys(payload, "exclude"),
+        )

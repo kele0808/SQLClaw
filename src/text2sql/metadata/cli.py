@@ -19,7 +19,7 @@ from text2sql.db.system import session_scope
 from text2sql.metadata.catalog.repository import latest_snapshot_id, list_snapshots, load_snapshot
 from text2sql.metadata.catalog.value_store import latest_value_build, search_values, value_columns
 from text2sql.metadata.comment_review import comment_hash, record_review, reviewed_comments
-from text2sql.metadata.jobs import run_sync, run_value_index
+from text2sql.metadata.jobs import protect_database_errors, run_sync, run_value_index
 from text2sql.metadata.release import (
     activate_release,
     create_release,
@@ -309,7 +309,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     configure_logging(get_settings().log_level)
     token = set_trace_id(new_trace_id())
     try:
-        for line in _run(args):
+        with protect_database_errors():
+            lines = _run(args)
+        for line in lines:
             # Keep untrusted metadata and business values on one terminal line.
             print("".join(c if c.isprintable() else repr(c)[1:-1] for c in line))
     except AppError as exc:

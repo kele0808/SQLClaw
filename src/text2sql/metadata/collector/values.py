@@ -49,7 +49,9 @@ class CollectedColumn:
 
 
 def quote_identifier(name: str) -> str:
-    return "`" + name.replace("`", "``") + "`"
+    # SQLAlchemy text() scans for :bind even inside quoted MySQL identifiers.
+    escaped = name.replace("`", "``").replace(":", r"\:")
+    return f"`{escaped}`"
 
 
 def distinct_values_sql(
