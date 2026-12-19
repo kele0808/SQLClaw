@@ -13,7 +13,7 @@ column:
   index scan, whose cost depends on the number of distinct values, not rows.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -112,6 +112,7 @@ def collect_values(
     max_distinct: int,
     max_length: int,
     timeout_ms: int,
+    before_column: Callable[[], None] | None = None,
 ) -> list[CollectedColumn]:
     """Read the eligible columns; skipped decisions are not queried."""
     collected: list[CollectedColumn] = []
@@ -119,6 +120,8 @@ def collect_values(
         for decision in decisions:
             if not decision.eligible:
                 continue
+            if before_column is not None:
+                before_column()
             sql = distinct_values_sql(
                 decision.table,
                 decision.column,

@@ -94,3 +94,15 @@ def comment_visible(
         comment=comment,
     )
     return decision == "ALLOW"
+
+
+def reviewed_comments(session: Session, datasource_id: str) -> set[tuple[str, str, str]]:
+    """Batch lookup for the admin list. Both ALLOW and REDACT end pending review."""
+    rows = session.execute(
+        select(
+            MetadataCommentReview.object_type,
+            MetadataCommentReview.object_key,
+            MetadataCommentReview.comment_hash,
+        ).where(MetadataCommentReview.datasource_id == datasource_id)
+    )
+    return {(kind, key, digest) for kind, key, digest in rows}

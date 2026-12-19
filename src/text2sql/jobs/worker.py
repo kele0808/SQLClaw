@@ -1,5 +1,6 @@
 """Job worker: `uv run python -m text2sql.jobs.worker`."""
 
+import importlib
 import logging
 import signal
 import threading
@@ -21,6 +22,7 @@ logger = logging.getLogger(__name__)
 Handler = Callable[[dict[str, Any]], None]
 
 _HANDLERS: dict[str, Handler] = {}
+HANDLER_MODULES = ("text2sql.metadata.jobs",)
 
 
 def register(kind: str) -> Callable[[Handler], Handler]:
@@ -31,6 +33,12 @@ def register(kind: str) -> Callable[[Handler], Handler]:
         return handler
 
     return decorator
+
+
+def load_handler_modules() -> None:
+    """Defer decorator registration until startup to avoid circular imports."""
+    for module in HANDLER_MODULES:
+        importlib.import_module(module)
 
 
 def registered_kinds() -> list[str]:
@@ -185,6 +193,7 @@ def main() -> None:
     configure_logging(settings.log_level)
     stop_event = threading.Event()
     install_signal_handlers(stop_event)
+    load_handler_modules()
     logger.info("worker_started", extra={"kinds": registered_kinds()})
     run_worker(stop_event)
     logger.info("worker_stopped")
