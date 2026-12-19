@@ -59,12 +59,15 @@ def registered_kinds() -> list[str]:
 ### 3.1 短事务领取
 
 ```python
-def run_once(*, lease_s: int) -> bool:
+def run_once(*, lease_s: int, heartbeat_s: float | None = None) -> bool:
+    # Interval validation omitted here.
+    deadline = time.monotonic() + lease_s
     with session_scope() as session:
         job = claim(session, registered_kinds(), lease_s)
         if job is None:
             return False
-        job_id, kind, trace_id = job.id, job.kind, job.trace_id
+        lease = _Lease(job.id, job.attempts, lease_s, deadline)
+        kind, trace_id = job.kind, job.trace_id
         payload = dict(job.payload)
 ```
 
@@ -74,14 +77,14 @@ def run_once(*, lease_s: int) -> bool:
 - 处理函数在 `with` 块**外面**执行，原因有两个：
   1. `claim` 已经把行改成 `running`，并写入了 `locked_until`。commit 之后，这个状态对其他 worker 可见，它们不会再领走这一行。事务不需要一直开着，否则执行慢任务期间会一直占着连接和行锁。
   2. PostgreSQL 的 `now()` 取的是事务开始的时间，每次 claim 都应该在一个新事务里执行。
-- `job_id, kind, trace_id = ...` 和 `dict(job.payload)` 把需要的值在 session 关闭前复制成普通变量。之后代码只用这些变量，不再访问 ORM 对象 `job`，避免对象脱离 session 后再去触发数据库访问。`dict(...)` 复制了一份，处理函数修改 payload 也不会影响 ORM 对象。
+- `lease`、`kind`、`trace_id` 和 `dict(job.payload)` 把需要的值在 session 关闭前复制成普通变量。之后代码只用这些变量，不再访问 ORM 对象 `job`，避免对象脱离 session 后再去触发数据库访问。`dict(...)` 复制了一份，处理函数修改 payload 也不会影响 ORM 对象。
 
 ### 3.2 恢复 trace_id
 
 ```python
     token = set_trace_id(trace_id or new_trace_id())
     started = time.perf_counter()
-    log_extra: dict[str, Any] = {"job_id": job_id, "kind": kind}
+    log_extra = {"job_id": lease.job_id, "kind": kind, "attempt": lease.attempt}
 ```
 
 - `observability/trace_context.py` 里的 `_trace_id` 是一个 `ContextVar`。`set_trace_id` 调用 `_trace_id.set(...)`，返回一个 `Token`，记录的是设置之前的旧值。
@@ -89,53 +92,24 @@ def run_once(*, lease_s: int) -> bool:
 - 设置之后，这个线程里所有日志都会被 `observability/logging.py` 的 formatter 自动加上 `trace_id` 字段。对应的测试是集成测试 `test_worker_restores_enqueue_trace_id`。
 - `time.perf_counter()` 是单调计时器，专门用来测耗时，不受系统时间被调整的影响。
 
-### 3.3 分派与结果处理
+### 3.3 长任务和心跳
 
-```python
-    try:
-        handler = _HANDLERS.get(kind)
-        if handler is None:
-            logger.error("job_handler_missing", extra=log_extra)
-            _record_failure(job_id, f"no handler registered for kind {kind!r}", retryable=False)
-            return True
-        try:
-            handler(payload)
-        except NonRetryableJobError as exc:
-            logger.warning("job_failed_non_retryable", extra=log_extra, exc_info=True)
-            _record_failure(job_id, _format_error(exc), retryable=False)
-        except Exception as exc:
-            logger.exception("job_failed", extra=log_extra)
-            _record_failure(job_id, _format_error(exc), retryable=True)
-        else:
-            with session_scope() as session:
-                complete(session, job_id)
-            duration_ms = round((time.perf_counter() - started) * 1000, 3)
-            logger.info("job_succeeded", extra={**log_extra, "duration_ms": duration_ms})
-    finally:
-        reset_trace_id(token)
-    return True
-```
+`_execute_handler` 在调用处理函数前启动守护线程。默认租期 300 秒，心跳每 60 秒在独立的短事务里续约。启动时校验心跳间隔为正且小于租期的一半，给一次短暂故障留出重试时间。线程通过 `copy_context()` 继承 trace ID，各自创建数据库会话。
 
-逐段看：
+| 事件 | 处理 |
+| --- | --- |
+| 续约成功 | 用本次事务开始时的单调时钟更新本地期限 |
+| 续约更新 0 行 | 置位 `lost`，旧 worker 放弃回写 |
+| 数据库暂时不可用 | 记录异常并在下一次心跳重试。到期限仍未成功就停止 |
+| 处理函数结束 | 唤醒并停止心跳线程，恢复调用方上下文 |
 
-- `_HANDLERS.get(kind)`：key 不存在时返回 `None`，不会抛出 `KeyError`。正常情况下不会找不到，因为 `claim` 只领取已注册的 kind，这里是防御性检查。
-- 内层 `try` 的三个分支：
-  - **`except NonRetryableJobError`**：必须写在 `except Exception` 前面。`except` 从上往下匹配，`NonRetryableJobError` 是 `Exception` 的子类，顺序反了就永远进不了这个分支。
-  - **`except Exception`**：其余所有异常都按可重试处理。`logger.exception(...)` 等价于 `logger.error(..., exc_info=True)`，会把完整堆栈写进日志。这里不捕获 `BaseException`，所以 `KeyboardInterrupt`、`SystemExit` 会继续往外抛，不会被吞掉。
-  - **`else`**：只在 `try` 块里没有抛出异常时才执行，所以 `complete` 只会在处理函数成功之后调用。
-- 每次写结果都用一个新的 `session_scope()`。`_record_failure` 内部也是这样：
+处理函数可以在批次间调用 `current_job_lease_lost()`。即便数据库请求卡住，这个函数也会检查本地期限。CLI 直接调用没有队列租约，检查返回假。
 
-  ```python
-  def _record_failure(job_id: int, error: str, *, retryable: bool) -> None:
-      with session_scope() as session:
-          fail(session, job_id, error, retryable=retryable)
-  ```
+### 3.4 完成与失败
 
-  `queue.py` 的函数本身不 commit，commit 由这里的 `session_scope` 负责。
-- `_format_error` 生成 `"RuntimeError: boom"` 这种格式，`type(exc).__name__` 取的是异常类名。集成测试里断言的就是 `"NonRetryableJobError: datasource mismatch"`。
-- `{**log_extra, "duration_ms": ...}`：`**` 把 `log_extra` 展开，再追加一个键，得到一个新字典，不会修改原来的 `log_extra`。
-- 外层 `finally`：不管成功、失败，还是中途 `return True`，都会执行 `reset_trace_id(token)`，把 ContextVar 恢复成设置之前的值。
-- 返回值：`False` 表示没领到任务，`True` 表示处理了一个任务（无论成功还是失败）。`run_worker` 根据它决定要不要等待。
+`run_once` 在独立事务中用领取令牌回写。正常返回调用 `complete`，抛出 `NonRetryableJobError` 时调用 `fail(..., retryable=False)`，其他普通异常按退避策略重试。租约失效后两个操作都跳过。即使最后一刻发生重新领取，队列的条件更新也会拦住旧令牌。详见 [队列笔记](01-job-queue.md)。
+
+`finally` 恢复 trace ID。领取到任务时返回 `True`，空队列返回 `False`。可以运行 `uv run pytest tests/unit/jobs/test_worker.py` 检查故障处理，或在测试库上运行 `uv run pytest -m integration tests/integration/test_worker.py` 验证长任务跨过原始租期仍保持独占。
 
 ## 4. `run_worker`：主循环
 

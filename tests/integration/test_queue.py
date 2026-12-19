@@ -11,6 +11,7 @@ from text2sql.jobs.queue import (
     complete,
     enqueue,
     fail,
+    renew_lease,
 )
 from text2sql.observability.trace_context import reset_trace_id, set_trace_id
 
@@ -128,7 +129,7 @@ def test_complete(migrated_db: Engine) -> None:
     with session_scope() as session:
         assert claim(session, ["noop"], lease_s=300) is not None
     with session_scope() as session:
-        complete(session, job_id)
+        complete(session, job_id, attempt=1)
     job = _get(job_id)
     assert job.status == "succeeded"
     assert job.locked_until is None
@@ -140,7 +141,7 @@ def test_fail_retries_with_backoff_then_fails(migrated_db: Engine) -> None:
         assert claim(session, ["noop"], lease_s=300) is not None
     before = datetime.now(UTC)
     with session_scope() as session:
-        fail(session, job_id, "RuntimeError: first")
+        fail(session, job_id, "RuntimeError: first", attempt=1)
     job = _get(job_id)
     assert job.status == "queued"
     assert job.locked_until is None
@@ -151,7 +152,7 @@ def test_fail_retries_with_backoff_then_fails(migrated_db: Engine) -> None:
     with session_scope() as session:
         assert claim(session, ["noop"], lease_s=300) is not None
     with session_scope() as session:
-        fail(session, job_id, "RuntimeError: second")
+        fail(session, job_id, "RuntimeError: second", attempt=2)
     job = _get(job_id)
     assert job.status == "failed"
     assert job.attempts == 2
@@ -163,7 +164,7 @@ def test_fail_non_retryable_fails_immediately(migrated_db: Engine) -> None:
     with session_scope() as session:
         assert claim(session, ["noop"], lease_s=300) is not None
     with session_scope() as session:
-        fail(session, job_id, "x" * 2500, retryable=False)
+        fail(session, job_id, "x" * 2500, attempt=1, retryable=False)
     job = _get(job_id)
     assert job.status == "failed"
     assert job.attempts == 1
@@ -173,11 +174,35 @@ def test_fail_non_retryable_fails_immediately(migrated_db: Engine) -> None:
 def test_unknown_job_raises(migrated_db: Engine) -> None:
     with session_scope() as session:
         with pytest.raises(JobNotFoundError):
-            complete(session, 999_999)
+            complete(session, 999_999, attempt=1)
         with pytest.raises(JobNotFoundError):
-            fail(session, 999_999, "nope")
+            fail(session, 999_999, "nope", attempt=1)
 
 
 def test_job_count_is_isolated_per_test(migrated_db: Engine) -> None:
     with session_scope() as session:
         assert session.execute(select(func.count()).select_from(Job)).scalar_one() == 0
+
+
+def test_stale_attempt_cannot_extend_or_finish_new_lease(
+    migrated_db: Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    job_id = _enqueue()
+    with session_scope() as session:
+        assert claim(session, ["noop"], lease_s=1) is not None
+        session.execute(update(Job).where(Job.id == job_id).values(locked_until=func.now()))
+    with session_scope() as session:
+        claimed = claim(session, ["noop"], lease_s=30)
+        assert claimed and claimed.attempts == 2
+    with session_scope() as session:
+        assert not renew_lease(session, job_id, 1, 300)
+        assert not complete(session, job_id, attempt=1)
+        assert not fail(session, job_id, "late", attempt=1)
+    current = _get(job_id)
+    assert current.status == "running" and current.locked_until == claimed.locked_until
+    assert current.last_error is None
+    assert "job_lease_lost" in caplog.messages
+    with session_scope() as session:
+        assert renew_lease(session, job_id, 2, 300)
+        assert complete(session, job_id, attempt=2)
+        assert not renew_lease(session, job_id, 2, 300)

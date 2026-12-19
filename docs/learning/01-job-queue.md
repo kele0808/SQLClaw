@@ -80,9 +80,15 @@ RETURNING *;
 - **`aliased(Job, name="candidate")`**：给子查询里的表起别名。如果不起，SQLAlchemy 会把子查询里的 `jobs` 和外层 `UPDATE jobs` 当成同一张表自动关联（auto-correlate），生成的 SQL 就不对了。
 - 返回 `Job | None`：没有可领的任务就返回 `None`，worker 会歇一会儿再来。`kinds` 为空也直接返回 `None`。
 
+## 为什么需要领取令牌
+
+假设 A 领到任务 42，此时 `attempts = 1`。A 因为网络中断错过续约，B 重新领取，计数变成 2。A 恢复后仍可能提交结果。只检查 `id = 42` 和 `status = 'running'` 会把 B 正在处理的任务提前结束。
+
+因此 `renew_lease`、`complete` 和 `fail` 同时检查任务 ID、运行状态和领取时的 `attempts`。旧令牌更新不到任何行，调用方收到 `False`。这个保护只覆盖队列状态，业务写入仍需考虑幂等和事务边界。
+
 ## `complete`：标记成功
 
-把 `status` 改成 `succeeded`，清空 `locked_until`。用 `RETURNING Job.id` 判断是否真的更新到了行：没有返回值，说明 id 不存在，抛出 `JobNotFoundError`。
+把 `status` 改成 `succeeded`，清空 `locked_until`。用 `RETURNING Job.id` 判断是否真的更新到了行：没有返回值时记录 `job_lease_lost`，再区分令牌失效和任务不存在。
 
 ## `fail`：标记失败与重试
 

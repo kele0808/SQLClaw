@@ -1,5 +1,6 @@
 """PostgreSQL job queue (FOR UPDATE SKIP LOCKED). Callers own the transaction."""
 
+import logging
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any
@@ -9,6 +10,8 @@ from sqlalchemy.orm import Session, aliased
 
 from text2sql.db.models import Job
 from text2sql.observability.trace_context import get_trace_id
+
+logger = logging.getLogger(__name__)
 
 MAX_ERROR_LENGTH = 2000
 MAX_KIND_LENGTH = 64
@@ -92,32 +95,61 @@ def claim(session: Session, kinds: Sequence[str], lease_s: int) -> Job | None:
     return session.scalars(stmt).one_or_none()
 
 
-def complete(session: Session, job_id: int) -> None:
+def renew_lease(session: Session, job_id: int, attempt: int, lease_s: int) -> bool:
+    """Only the current claimant may extend the lease, even after a retry."""
     stmt = (
         update(Job)
-        .where(Job.id == job_id)
+        .where(Job.id == job_id, Job.status == "running", Job.attempts == attempt)
+        .values(locked_until=func.now() + timedelta(seconds=lease_s), updated_at=func.now())
+        .returning(Job.id)
+    )
+    return session.scalar(stmt) is not None
+
+
+def _report_lost_lease(session: Session, job_id: int, attempt: int) -> None:
+    logger.warning("job_lease_lost", extra={"job_id": job_id, "attempt": attempt})
+    if session.scalar(select(Job.id).where(Job.id == job_id)) is None:
+        raise JobNotFoundError(job_id)
+
+
+def complete(session: Session, job_id: int, attempt: int) -> bool:
+    stmt = (
+        update(Job)
+        .where(Job.id == job_id, Job.status == "running", Job.attempts == attempt)
         .values(status="succeeded", locked_until=None, updated_at=func.now())
         .returning(Job.id)
     )
-    if session.execute(stmt).scalar_one_or_none() is None:
-        raise JobNotFoundError(job_id)
+    if session.scalar(stmt) is None:
+        _report_lost_lease(session, job_id, attempt)
+        return False
+    return True
 
 
-def fail(session: Session, job_id: int, error: str, *, retryable: bool = True) -> None:
-    row = session.execute(
-        select(Job.attempts, Job.max_attempts).where(Job.id == job_id).with_for_update()
-    ).one_or_none()
-    if row is None:
-        raise JobNotFoundError(job_id)
-    attempts, max_attempts = row
+def fail(
+    session: Session, job_id: int, error: str, *, attempt: int, retryable: bool = True
+) -> bool:
+    # Keep the row locked through the retry decision and the state transition.
+    max_attempts = session.scalar(
+        select(Job.max_attempts)
+        .where(Job.id == job_id, Job.status == "running", Job.attempts == attempt)
+        .with_for_update()
+    )
+    if max_attempts is None:
+        _report_lost_lease(session, job_id, attempt)
+        return False
     values: dict[str, Any] = {
         "last_error": truncate_error(error),
         "locked_until": None,
         "updated_at": func.now(),
     }
-    if retryable and attempts < max_attempts:
+    if retryable and attempt < max_attempts:
         values["status"] = "queued"
-        values["run_after"] = func.now() + timedelta(seconds=backoff_seconds(attempts))
+        values["run_after"] = func.now() + timedelta(seconds=backoff_seconds(attempt))
     else:
         values["status"] = "failed"
-    session.execute(update(Job).where(Job.id == job_id).values(**values))
+    session.execute(
+        update(Job)
+        .where(Job.id == job_id, Job.status == "running", Job.attempts == attempt)
+        .values(**values)
+    )
+    return True

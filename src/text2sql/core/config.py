@@ -23,7 +23,8 @@ class Settings(BaseSettings):
     # /readyz). Gateway query and EXPLAIN timeouts are separate (Spec 07).
     business_db_timeout_s: int = 5
     job_poll_interval_s: float = 1.0
-    job_lease_s: int = 300
+    job_lease_s: int = Field(default=300, gt=0)
+    job_heartbeat_s: int = Field(default=60, gt=0)
     # One process serves one business data source (Spec 02 4.1).
     datasource_id: str = Field(default="local", pattern=r"^[a-z0-9_]{1,64}$")
     # Value index (Spec 02 M10): distinct values of low-cardinality text columns.
@@ -38,6 +39,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_timeouts(self) -> Self:
+        if self.job_heartbeat_s * 2 >= self.job_lease_s:
+            raise ValueError("job_heartbeat_s must be less than half of job_lease_s")
         # Let MySQL cancel a slow column before the client discards the connection.
         if self.value_index_timeout_ms >= 1000 * self.business_db_timeout_s:
             raise ValueError("value_index_timeout_ms must be shorter than business_db_timeout_s")

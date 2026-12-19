@@ -113,3 +113,34 @@ def test_worker_restores_enqueue_trace_id(
         reset_trace_id(token)
     assert worker.run_once(lease_s=300) is True
     assert seen == ["trace-worker-001"]
+
+
+def test_heartbeat_keeps_long_job_exclusive(
+    migrated_db: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from text2sql.jobs.queue import claim
+
+    started = threading.Event()
+    finish = threading.Event()
+
+    def long_job(payload: dict[str, Any]) -> None:
+        started.set()
+        assert finish.wait(timeout=10)
+        assert not worker.current_job_lease_lost()
+
+    monkeypatch.setitem(worker._HANDLERS, "long", long_job)
+    with session_scope() as session:
+        job_id = enqueue(session, "long", {})
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        task = pool.submit(worker.run_once, lease_s=1, heartbeat_s=0.15)
+        try:
+            assert started.wait(timeout=3)
+            assert not finish.wait(timeout=1.25)
+            with session_scope() as session:
+                assert claim(session, ["long"], lease_s=5) is None
+        finally:
+            finish.set()
+        assert task.result(timeout=5)
+    assert _get(job_id).status == "succeeded"

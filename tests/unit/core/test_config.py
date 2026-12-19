@@ -13,6 +13,7 @@ def test_defaults_and_required_urls() -> None:
     assert settings.log_level == "INFO"
     assert settings.business_db_timeout_s == 5
     assert settings.job_poll_interval_s == 1.0
+    assert settings.job_heartbeat_s == 60
     assert settings.job_lease_s == 300
     assert settings.system_db_url.get_secret_value().startswith("postgresql+psycopg://")
 
@@ -21,6 +22,7 @@ def test_reads_prefixed_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("T2S_ENV", "test")
     monkeypatch.setenv("T2S_BUSINESS_DB_TIMEOUT_S", "9")
     monkeypatch.setenv("T2S_JOB_LEASE_S", "60")
+    monkeypatch.setenv("T2S_JOB_HEARTBEAT_S", "15")
     settings = get_settings()
     assert settings.env == "test"
     assert settings.business_db_timeout_s == 9
@@ -93,4 +95,11 @@ def test_value_query_must_time_out_before_client(
 ) -> None:
     monkeypatch.setenv("T2S_VALUE_INDEX_TIMEOUT_MS", str(timeout))
     with pytest.raises(ValidationError, match="value_index_timeout_ms"):
+        get_settings()
+
+
+@pytest.mark.parametrize("interval", [0, -1, 150, 151])
+def test_heartbeat_requires_room_for_retry(monkeypatch: pytest.MonkeyPatch, interval: int) -> None:
+    monkeypatch.setenv("T2S_JOB_HEARTBEAT_S", str(interval))
+    with pytest.raises(ValidationError, match="job_heartbeat_s"):
         get_settings()

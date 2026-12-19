@@ -19,6 +19,7 @@ class FakeJob:
     kind: str
     payload: dict[str, Any]
     trace_id: str | None = None
+    attempts: int = 2
 
 
 @dataclass
@@ -39,11 +40,17 @@ def _install(monkeypatch: pytest.MonkeyPatch, job: FakeJob | None) -> Calls:
         calls.claimed_kinds.append(list(kinds))
         return job
 
-    def fake_complete(session: object, job_id: int) -> None:
+    def fake_complete(session: object, job_id: int, attempt: int) -> bool:
+        assert attempt == 2
         calls.completed.append(job_id)
+        return True
 
-    def fake_fail(session: object, job_id: int, error: str, *, retryable: bool = True) -> None:
+    def fake_fail(
+        session: object, job_id: int, error: str, *, attempt: int, retryable: bool = True
+    ) -> bool:
+        assert attempt == 2
         calls.failed.append((job_id, error, retryable))
+        return True
 
     monkeypatch.setattr(worker, "session_scope", fake_scope)
     monkeypatch.setattr(worker, "claim", fake_claim)
@@ -100,7 +107,9 @@ def test_other_error_is_retryable(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_missing_handler_fails_without_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _install(monkeypatch, FakeJob(4, "ghost", {}))
     worker.run_once(lease_s=30)
-    assert calls.failed == [(4, "no handler registered for kind 'ghost'", False)]
+    assert calls.failed == [
+        (4, "NonRetryableJobError: no handler registered for kind 'ghost'", False)
+    ]
 
 
 def test_restores_job_trace_id(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -169,3 +178,34 @@ def test_signals_set_stop_event() -> None:
     finally:
         signal.signal(signal.SIGINT, previous_int)
         signal.signal(signal.SIGTERM, previous_term)
+
+
+@pytest.mark.parametrize("database_error", [False, True])
+def test_lease_loss_stops_handler_without_writing_result(
+    monkeypatch: pytest.MonkeyPatch, database_error: bool
+) -> None:
+    import time
+
+    observations: list[bool] = []
+
+    def renew(session: object, job_id: int, attempt: int, lease_s: int) -> bool:
+        observations.append(attempt == 2 and get_trace_id() == "trace-heartbeat")
+        if database_error:
+            raise RuntimeError("unavailable")
+        return False
+
+    def handler(payload: dict[str, Any]) -> None:
+        deadline = time.monotonic() + 2
+        while not worker.current_job_lease_lost() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        if database_error:
+            raise RuntimeError("stopped")
+
+    monkeypatch.setitem(worker._HANDLERS, "t_long", handler)
+    monkeypatch.setattr(worker, "renew_lease", renew)
+    calls = _install(monkeypatch, FakeJob(42, "t_long", {}, "trace-heartbeat"))
+    assert worker.run_once(lease_s=1, heartbeat_s=0.1)
+    assert observations and all(observations)
+    assert len(observations) > 1 if database_error else len(observations) == 1
+    assert not calls.completed and not calls.failed
+    assert not worker.current_job_lease_lost()
