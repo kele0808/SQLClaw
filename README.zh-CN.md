@@ -5,7 +5,7 @@
 **正在开发的 MySQL Text2SQL 智能体。** SQLClaw 从数据库里的表、键和关联关系入手，目标是把自然语言问题转换成 SQL，让人能逐一核对关联路径和指标口径。
 
 > [!NOTE]
-> 目前可以采集 MySQL 元数据，检查生成的结构快照。智能体接口暂时原样返回输入，SQL 生成和执行仍在规划中。
+> 目前可以查看不可变快照、复核可疑注释和按租户检索索引值。智能体接口暂时原样返回输入，SQL 生成和执行仍在规划中。
 
 ## 为什么从键开始
 
@@ -38,7 +38,7 @@ uv run pytest -q tests/unit/metadata/test_collector_build.py -k indexes_grouped
 | 阶段 | 作用 | 进度 |
 | --- | --- | --- |
 | [采集](src/text2sql/metadata/collector/mysql.py) | 读取 MySQL 5.7 或 8.0 的列、索引、外键和视图。 | 已实现 |
-| [目录](src/text2sql/metadata/) | 构建快照，跟踪表结构变化前后的对象身份。 | 开发中 |
+| [目录](src/text2sql/metadata/) | 跟踪对象身份、发布版本、失效标记和分租户的值索引。 | 已实现 |
 | [规划](docs/specs/04-join-graph.md) | 选择经过验证的关联路径，按已审核的指标口径编译结构化查询。 | 计划中 |
 | [执行](docs/specs/07-gateway.md) | 校验 SQL，限制访问权限、执行时间和结果行数。 | 计划中 |
 
@@ -60,7 +60,7 @@ uv run alembic upgrade head
 uv run uvicorn apps.api.main:app --no-access-log
 ```
 
-在另一个终端进入仓库根目录，检查服务状态并运行本地集成测试。未配置测试连接地址时，对应测试会跳过。
+在另一个终端进入仓库根目录，检查服务状态并运行本地集成测试。请使用独立测试库。集成测试会重置测试目录，并通过两个 MySQL 管理员测试连接重建 `t2s_meta_fixture`。未配置测试连接地址时，对应测试会跳过。
 
 ```bash
 curl -i http://localhost:8000/readyz
@@ -71,6 +71,22 @@ uv run pytest -m integration
 用 `uv run python -m text2sql.jobs.worker` 单独启动队列消费者。Python 包名为 `text2sql`，配置项前缀为 `T2S_`。
 
 </details>
+
+## 查看元数据快照
+
+完成上面的 Compose 启动与数据库迁移后，可以直接查看内置探针表。
+
+```bash
+uv run python -m text2sql.metadata sync
+uv run python -m text2sql.metadata show --table _t2s_probe
+uv run python -m text2sql.metadata structure
+uv run python -m text2sql.metadata values build
+uv run python -m text2sql.metadata values show
+```
+
+再次运行 `sync` 会看到 `unchanged=true`。探针表没有租户列，索引会跳过文本列并记录 `NO_TENANT_KEY`。在带租户的测试库上可用 `uv run python -m text2sql.metadata values search 华东精密 --tenant 1001` 验证匹配。
+
+只有 `values build` 读取业务行，会把筛选后的值复制到 PostgreSQL。接入真实库前请复核列范围与租户配置。后台任务为 `metadata.sync` 和 `metadata.value_index`。详见[目录使用指南](docs/learning/03-metadata-catalog.md)和[验收记录](docs/plans/02-metadata-acceptance.md)。
 
 ## 延伸阅读
 

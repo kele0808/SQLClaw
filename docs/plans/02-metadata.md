@@ -1,5 +1,7 @@
 # Spec 02 Metadata Catalog Implementation Plan
 
+> **实施状态（2026-12-19）** 任务 1–19 已完成，见[验收记录](02-metadata-acceptance.md)。下文保留编写计划时的代码与操作示例。当前项目使用 `core` 和 `observability`，路径以 [Spec 00 §8](../specs/00-contracts.md#8-python-工程规范) 为准。开发提交位于功能分支，示例中的主线推送步骤未执行。
+
 > **2026-12-15 评审说明**。下方代码示例对应原方案。各任务的待确认建议见 [Spec 02](../specs/02-metadata.md)，采纳后先更新接口、测试和迁移，再实施对应步骤。已应用的 0002 不回写，新增持久化字段使用后续迁移。
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

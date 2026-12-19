@@ -6,7 +6,7 @@ Guidance for AI coding agents (Cursor, Codex, Claude Code, etc.) working in this
 
 A production-grade Text2SQL Agent: users ask questions in natural language (mostly Chinese); the system understands business semantics, plans a query, generates and validates SQL, executes it safely, and returns traceable results.
 
-**Status: Spec 01 (foundation) implemented.** Config, logging/trace ids, the API skeleton, system and read-only business DB access, the PostgreSQL job queue and worker, and a temporary LangGraph echo route exist. Further code follows the 6-week MVP plan in `docs/architecture.md` (chapter 23) and the sub-project specs.
+**Status: Specs 01 (foundation) and 02 (metadata catalog) implemented.** The API still serves a LangGraph echo route. The PostgreSQL worker supports lease renewal, metadata sync and tenant-scoped value indexing. The catalog includes immutable snapshots, stable identities, comment reviews, release pointers, STALE marks and structural summaries. Further code follows the 6-week MVP plan in `docs/architecture.md` (chapter 23) and the sub-project specs.
 
 ## Source of truth
 
@@ -56,6 +56,7 @@ Only create directories when the module is actually being built; the MVP deliber
   - Lint/format/types: `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy`
   - Unit tests (no databases): `uv run pytest`
   - Local databases: `docker compose -f deployment/compose.yaml up -d` (app services live under `--profile app`, added by Spec 09)
+  - Metadata CLI: `uv run python -m text2sql.metadata --help`. Integration tests recreate `t2s_meta_fixture` with `T2S_TEST_MYSQL57_ADMIN_URL` and `T2S_TEST_MYSQL80_ADMIN_URL`.
   - Migrations: `uv run alembic upgrade head`
   - API: `uv run uvicorn apps.api.main:app --no-access-log`; worker: `uv run python -m text2sql.jobs.worker`
   - Integration tests: `set -a && source .env && set +a && uv run pytest -m integration` (tests skip when `T2S_TEST_*` URLs are unset)

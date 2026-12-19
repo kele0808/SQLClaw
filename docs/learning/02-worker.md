@@ -45,7 +45,7 @@ def noop(payload: dict[str, Any]) -> None:
 
 - 重复注册会抛出 `ValueError`。对应的测试是 `test_noop_is_registered_and_duplicates_rejected`。
 - `{kind!r}` 是 f-string 里的 `repr()` 格式，字符串会带上引号输出，比如 `'noop'`。
-- 注册发生在**模块被 import 的时候**。所以以后新增任务类型时，除了写 `@register(...)`，还要确保那个模块被 import 了。Plan 里写了：后续 spec 要在 `main()` 里加对应的 import。
+- 注册发生在**模块被 import 的时候**。所以以后新增任务类型时，除了写 `@register(...)`，还要确保那个模块被 import 了。启动入口调用 `load_handler_modules()` 导入 `HANDLER_MODULES`。其中的 `text2sql.metadata.jobs` 注册两个任务，延迟导入可避免循环依赖。
 
 ```python
 def registered_kinds() -> list[str]:
@@ -152,7 +152,7 @@ def install_signal_handlers(stop_event: threading.Event) -> None:
 手动验证时的日志（`signal: 2` 就是 SIGINT）：
 
 ```
-{"msg": "worker_started", "kinds": ["noop"], ...}
+{"msg": "worker_started", "kinds": ["metadata.sync", "metadata.value_index", "noop"], ...}
 {"msg": "worker_stop_requested", "signal": 2, ...}
 {"msg": "worker_stopped", ...}
 ```
@@ -165,6 +165,7 @@ def main() -> None:
     configure_logging(settings.log_level)
     stop_event = threading.Event()
     install_signal_handlers(stop_event)
+    load_handler_modules()
     logger.info("worker_started", extra={"kinds": registered_kinds()})
     run_worker(stop_event)
     logger.info("worker_stopped")

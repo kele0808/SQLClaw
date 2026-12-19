@@ -5,7 +5,7 @@
 **Schema-aware Text2SQL for MySQL, under development.** SQLClaw starts with what the database can prove about its tables, keys and relationships. The goal is to turn a question into a query whose joins and metrics a reviewer can check.
 
 > [!NOTE]
-> You can collect MySQL metadata and inspect schema snapshots today. The agent endpoint still echoes its input. SQL generation and execution are planned.
+> You can inspect immutable snapshots, review flagged comments and search indexed values by tenant. The agent endpoint still echoes its input. SQL generation and execution are planned.
 
 ## Why keys matter
 
@@ -38,7 +38,7 @@ Look for `1 passed`. Run `uv run pytest` for the rest of the unit suite.
 | Stage | What it does | Status |
 | --- | --- | --- |
 | [Collection](src/text2sql/metadata/collector/mysql.py) | Read columns, indexes, foreign keys and views from MySQL 5.7 or 8.0. | Implemented |
-| [Catalog](src/text2sql/metadata/) | Build snapshots and track object identity across schema changes. | In progress |
+| [Catalog](src/text2sql/metadata/) | Track object identities, releases, stale marks and tenant-scoped values. | Implemented |
 | [Planning](docs/specs/04-join-graph.md) | Choose verified joins and compile a structured query using reviewed metrics. | Planned |
 | [Execution](docs/specs/07-gateway.md) | Validate SQL and apply read-only access, timeouts and row limits. | Planned |
 
@@ -60,7 +60,7 @@ uv run alembic upgrade head
 uv run uvicorn apps.api.main:app --no-access-log
 ```
 
-In another terminal at the repository root, check readiness and run the integration tests against the local databases. The tests skip databases whose test URLs are unset.
+In another terminal at the repository root, check readiness and run the integration tests against the local databases. Use disposable test databases. The suite resets the test catalog and uses the MySQL admin test URLs to recreate `t2s_meta_fixture`. Tests skip databases whose test URLs are unset.
 
 ```bash
 curl -i http://localhost:8000/readyz
@@ -71,6 +71,22 @@ uv run pytest -m integration
 Start the queue worker separately with `uv run python -m text2sql.jobs.worker`. The package name is `text2sql` and configuration uses the `T2S_` prefix.
 
 </details>
+
+## Inspect a local snapshot
+
+After starting the Compose databases and running the migration above, try the bundled probe table.
+
+```bash
+uv run python -m text2sql.metadata sync
+uv run python -m text2sql.metadata show --table _t2s_probe
+uv run python -m text2sql.metadata structure
+uv run python -m text2sql.metadata values build
+uv run python -m text2sql.metadata values show
+```
+
+Repeat `sync` to see `unchanged=true`. The sample table has no tenant column, so the index skips its text column with `NO_TENANT_KEY`. On a tenant-scoped fixture, try `uv run python -m text2sql.metadata values search 华东精密 --tenant 1001`.
+
+Only `values build` reads business rows. It copies selected values to PostgreSQL. Review column eligibility and tenant configuration before using a real database. The worker accepts `metadata.sync` and `metadata.value_index`. See the [catalog guide](docs/learning/03-metadata-catalog.md) and [acceptance checks](docs/plans/02-metadata-acceptance.md) for details.
 
 ## Further reading
 

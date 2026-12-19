@@ -12,3 +12,4 @@
 | --- | --- | --- |
 | 01 | [基于 PostgreSQL 的任务队列](01-job-queue.md) | `src/text2sql/jobs/queue.py` |
 | 02 | [Worker：从队列领任务并执行](02-worker.md) | `src/text2sql/jobs/worker.py` |
+| 03 | [从 MySQL 表结构到可查询的元数据目录](03-metadata-catalog.md) | `src/text2sql/metadata/` |
