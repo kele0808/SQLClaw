@@ -1,7 +1,7 @@
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     # Tables without this column are skipped so values never cross tenants.
     # Empty string disables the check (single-tenant databases).
     value_index_tenant_column: str = "tenant_id"
+
+    @model_validator(mode="after")
+    def validate_timeouts(self) -> Self:
+        # Let MySQL cancel a slow column before the client discards the connection.
+        if self.value_index_timeout_ms >= 1000 * self.business_db_timeout_s:
+            raise ValueError("value_index_timeout_ms must be shorter than business_db_timeout_s")
+        return self
 
 
 @lru_cache(maxsize=1)

@@ -74,7 +74,7 @@
 - `t2s_ro`（只有 `SELECT`）可以执行 `EXPLAIN FORMAT=TRADITIONAL`，5.7 和 8.0 都支持这个写法；
 - 新建表 `ANALYZE TABLE` 之后，`information_schema.TABLES.TABLE_ROWS` 在两个版本上都约为 10 万（8.0 的 `information_schema_stats_expiry` 缓存也被刷新）。
 
-`WHERE` 过滤的结论只在临时表和测试表上验证过，**[待 Task 15 在 5.7 / 8.0 夹具上再次 EXPLAIN 确认]**（plan 02 Task 15 Step 7）。即使某个版本上不成立，`EXPLAIN` 门槛也会把列记成 `NO_LOOSE_SCAN`，不会退化成全表扫描。
+`WHERE` 过滤的结论只在临时表和测试表上验证过，**[已核实 2026-12-19，MySQL 5.7.44 / 8.0.46]**（plan 02 Task 15 Step 7）。复测使用同一份 10 万行合成数据和 `LIMIT 5001`。带过滤条件的复合索引查询在两版上都是 `range`，估计读取 3 / 17 行。对照组把租户列改为 `CAST` 后均为 `index`，估计读取 91,231 / 100,551 行。这里记录的是优化器估计，实际执行用例见 [双版本采集测试](../../tests/integration/metadata/test_collector_values.py)。即使某个版本上不成立，`EXPLAIN` 门槛也会把列记成 `NO_LOOSE_SCAN`，不会退化成全表扫描。
 
 ### 2.3 8.0 直方图 **[已核实：手册；未实测]**
 

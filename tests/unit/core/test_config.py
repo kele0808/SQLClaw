@@ -85,3 +85,12 @@ def test_value_index_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     get_settings.cache_clear()
     monkeypatch.setenv("T2S_VALUE_INDEX_TENANT_COLUMN", "")
     assert get_settings().value_index_tenant_column == ""
+
+
+@pytest.mark.parametrize("timeout", [5000, 5001])
+def test_value_query_must_time_out_before_client(
+    monkeypatch: pytest.MonkeyPatch, timeout: int
+) -> None:
+    monkeypatch.setenv("T2S_VALUE_INDEX_TIMEOUT_MS", str(timeout))
+    with pytest.raises(ValidationError, match="value_index_timeout_ms"):
+        get_settings()

@@ -559,7 +559,7 @@ LIMIT :max_distinct + 1
 - **`DISTINCT` 只放裸列。** 租户键在 Python 里转成字符串（`str()`，`bytes` 按 UTF-8 解码），不在 SQL 里 `CAST(... AS CHAR)`；关闭租户规则时也不写 `NULL AS tenant_key`。原因：松散索引扫描要求 `DISTINCT` 的每一项都是索引最左前缀里的列（MySQL 手册 [GROUP BY Optimization](https://dev.mysql.com/doc/refman/5.7/en/group-by-optimization.html)：「all distinct attributes refer to columns that form a leftmost prefix of the index」），`CAST` 和常量都会让它退化成全索引扫描（2026-11-22 本机 5.7.44 / 8.0.46、10 万行表实测，见 research 02）。
 - **大表先 `EXPLAIN`。** `path = "big_table"` 的列先在同一个 `t2s_ro` 连接上执行 `EXPLAIN FORMAT=TRADITIONAL <同一条 SQL>`（同样的绑定参数）。任一行的 `Extra` 含 `Using index for group-by` 才执行查询；否则这一列记 `NO_LOOSE_SCAN`，不执行。`EXPLAIN` 不读数据行；写 `FORMAT=TRADITIONAL` 是为了不受 8.0.32+ 的 `explain_format` 变量影响，5.7 也支持这个写法。
 - **小表不做 `EXPLAIN`。** 小表即使有合适的索引，优化器也常选全索引扫描（成本更低），普通表照旧直接执行。
-- **`WHERE` 过滤与松散扫描。** 本机实测 `IS NOT NULL` / `<> ''` / `CHAR_LENGTH(...) <= n` 不影响松散扫描（`Extra` 为 `Using where; Using index for group-by`），所以大表也用同一条 SQL。**[待 Task 15 在 5.7 / 8.0 夹具上再次 EXPLAIN 确认]** 如果某个版本上它让松散扫描失效，`EXPLAIN` 门槛会把列记为 `NO_LOOSE_SCAN`，不会退化成全表扫描；届时再把大表 SQL 改为不带 `WHERE`、在 Python 里过滤空值和超长值。
+- **`WHERE` 过滤与松散扫描。** 本机实测 `IS NOT NULL` / `<> ''` / `CHAR_LENGTH(...) <= n` 不影响松散扫描（`Extra` 为 `Using where; Using index for group-by`），所以大表也用同一条 SQL。**[已核实 2026-12-19，MySQL 5.7.44 / 8.0.46]** 如果某个版本上它让松散扫描失效，`EXPLAIN` 门槛会把列记为 `NO_LOOSE_SCAN`，不会退化成全表扫描；届时再把大表 SQL 改为不带 `WHERE`、在 Python 里过滤空值和超长值。
 - 返回超过 `max_distinct` 行 → 该列记 `TOO_MANY_VALUES`，不收值（不是低基数列）。
 - 服务端超时（MySQL 3024 / MariaDB 1969）→ 该列记 `TIMEOUT`，构建继续；其他错误使构建失败。
 - 标识符来自快照并用反引号转义，值全部绑定参数。
@@ -599,7 +599,7 @@ def search_values(session, *, datasource_id: str, text_value: str, tenant_key: s
 
 - **精确**：问题归一化后的所有 2–16 字子串里，等于某个 `value_norm` 的（"华东区上月工单" → `华东区`）。
 - **模糊**：问题按 `\w+` 切出的片段（≤ 32 字），`span <% value_norm`（`word_similarity ≥ min_score`，走 GIN 索引）（"华东精密" → `华东精密有限公司`，0.8）。
-- **租户隔离**：`tenant_key` 必填语义——传租户只返回该租户的值；传 `None` 只返回无租户列表的值。值索引是业务库之外的副本，不受数据库层租户视图保护，所以租户过滤在存储层强制，Spec 08 必须传 `principal.tenant_id`。
+- **租户隔离**：`tenant_key` 必填语义——传租户只返回该租户的值；传 `None` 只返回显式关闭租户规则时采集的值。有租户列但租户键为 NULL 的行不写入索引。两个匹配路径都在限制结果数前应用租户与列过滤。值索引是业务库之外的副本，不受数据库层租户视图保护，所以租户过滤在存储层强制，Spec 08 必须传 `principal.tenant_id`。
 - 数据源还没有构建时返回空列表（检索方回退到原有路径）；CLI 报 `VALUE_INDEX_NOT_FOUND`。
 - 命中结果是**不可信数据**（与注释同级，见 AGENTS.md 规则 6）：进入 LLM 上下文时放在数据区、只作候选，最终值仍由 Spec 08 A5 经网关确认。
 

@@ -77,7 +77,7 @@ LLM 写出：WHERE c.name = '华东精密'
 
 ## 7. 未验证项
 
-- `WHERE` 里的 `IS NOT NULL` / `<> ''` / `CHAR_LENGTH` 不影响松散扫描：只在本机 10 万行临时表上验证，plan 02 Task 15 Step 7 会在夹具上再测一次。
+- `WHERE` 里的 `IS NOT NULL` / `<> ''` / `CHAR_LENGTH` 不影响松散扫描：已在 5.7.44 和 8.0.46 的 10 万行临时表、测试夹具上验证，生产数据分布仍须单独确认。
 - 行数估计在构建时现读，8.0 会话里关掉统计缓存（本机 8.0.46 实测有效：同一张表默认读到 `0`，关掉后 `100464`）；但 `TABLE_ROWS` 仍是 InnoDB 估计，偏小时靠 `MAX_EXECUTION_TIME` 截断成 `TIMEOUT`。不执行 `ANALYZE TABLE`。
 - 中文同义词、拼音、简称（"华东精密" ↔ "HDJM"）不在 MVP，阶段 2 再做。
 - 真实库的租户列名是否统一、值能否进 LLM 上下文：spec 02 开放决策 3。
