@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import Field, SecretStr, model_validator
@@ -30,6 +31,7 @@ class Settings(BaseSettings):
     job_heartbeat_s: int = Field(default=60, gt=0)
     # One process serves one business data source (Spec 02 4.1).
     datasource_id: str = Field(default="local", pattern=r"^[a-z0-9_]{1,64}$")
+    semantic_dir: Path = Path("semantic_definitions/ticket_demo")
     # Value index (Spec 02 M10): distinct values of low-cardinality text columns.
     value_index_max_distinct: int = Field(default=5000, ge=1)
     value_index_max_rows: int = Field(default=2_000_000, ge=1)

@@ -7,6 +7,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, text
 
+from tests.integration.demo import demo_fingerprints as demo_fingerprints
 from text2sql.core.config import get_settings
 from text2sql.db.system import get_engine
 

@@ -29,6 +29,7 @@ from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 import text2sql.evaluation.models  # noqa: F401
+import text2sql.graph.records  # noqa: F401
 from text2sql.db.models.base import Base
 
 # Snapshot tables guarded by the `metadata_snapshot_immutable` trigger function.
@@ -262,7 +263,9 @@ class MetadataRelease(Base):
     snapshot_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("metadata_snapshot.id"), nullable=False
     )
-    join_graph_version_id: Mapped[int | None] = mapped_column(BigInteger)
+    join_graph_version_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("join_graph_version.id")
+    )
     semantic_version_id: Mapped[int | None] = mapped_column(BigInteger)
     prompt_version: Mapped[str | None] = mapped_column(String(80))
     model_version: Mapped[str | None] = mapped_column(String(160))

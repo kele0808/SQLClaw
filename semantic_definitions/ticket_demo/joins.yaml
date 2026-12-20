@@ -1,0 +1,139 @@
+# Synthetic fixture only. DDL-verified cardinality, no human attestation.
+version: 1
+bridge_tables: [t_work_order_tag]
+edges:
+  - id: work_order_customer
+    from: {table: t_work_order, columns: [customer_id]}
+    to: {table: t_customer, columns: [id]}
+    relation_type: MANY_TO_ONE
+    join_role: WORK_ORDER_CUSTOMER
+    evidence: [FOREIGN_KEY, PRIMARY_KEY]
+    status: VERIFIED
+    confirmed_by: fixture-ddl-check
+    confirmed_at: 2026-12-20
+  - id: work_order_industry
+    from: {table: t_work_order, columns: [industry_id]}
+    to: {table: t_industry, columns: [id]}
+    relation_type: MANY_TO_ONE
+    join_role: WORK_ORDER_INDUSTRY
+    evidence: [PRIMARY_KEY]
+    status: VERIFIED
+    confirmed_by: fixture-ddl-check
+    confirmed_at: 2026-12-20
+  - id: customer_industry
+    from: {table: t_customer, columns: [industry_id]}
+    to: {table: t_industry, columns: [id]}
+    relation_type: MANY_TO_ONE
+    join_role: CUSTOMER_INDUSTRY
+    evidence: [PRIMARY_KEY]
+    status: VERIFIED
+    confirmed_by: fixture-ddl-check
+    confirmed_at: 2026-12-20
+  - id: work_order_creator
+    from: {table: t_work_order, columns: [creator_id]}
+    to: {table: t_employee, columns: [id]}
+    relation_type: MANY_TO_ONE
+    join_role: WORK_ORDER_CREATOR
+    evidence: [PRIMARY_KEY]
+    status: VERIFIED
+    confirmed_by: fixture-ddl-check
+    confirmed_at: 2026-12-20
+  - id: work_order_handler
+    from: {table: t_work_order, columns: [handler_id]}
+    to: {table: t_employee, columns: [id]}
+    relation_type: MANY_TO_ONE
+    join_role: WORK_ORDER_HANDLER
+    evidence: [PRIMARY_KEY]
+    status: VERIFIED
+    confirmed_by: fixture-ddl-check
+    confirmed_at: 2026-12-20
+  - id: employee_department
+    from: {table: t_employee, columns: [department_id]}
+    to: {table: t_department, columns: [id]}
+    relation_type: MANY_TO_ONE
+    join_role: EMPLOYEE_DEPARTMENT
+    evidence: [FOREIGN_KEY, PRIMARY_KEY]
+    status: VERIFIED
+    confirmed_by: fixture-ddl-check
+    confirmed_at: 2026-12-20
+  - id: department_parent
+    from: {table: t_department, columns: [parent_id]}
+    to: {table: t_department, columns: [id]}
+    relation_type: MANY_TO_ONE
+    join_role: DEPARTMENT_PARENT
+    evidence: [PRIMARY_KEY]
+    status: VERIFIED
+    confirmed_by: fixture-ddl-check
+    confirmed_at: 2026-12-20
+  - id: process_work_order
+    from: {table: t_work_process, columns: [work_id]}
+    to: {table: t_work_order, columns: [id]}
+    relation_type: MANY_TO_ONE
+    join_role: PROCESS_WORK_ORDER
+    evidence: [FOREIGN_KEY, PRIMARY_KEY]
+    status: VERIFIED
+    confirmed_by: fixture-ddl-check
+    confirmed_at: 2026-12-20
+  - id: process_operator
+    from: {table: t_work_process, columns: [operator_id]}
+    to: {table: t_employee, columns: [id]}
+    relation_type: MANY_TO_ONE
+    join_role: PROCESS_OPERATOR
+    evidence: [PRIMARY_KEY]
+    status: VERIFIED
+    confirmed_by: fixture-ddl-check
+    confirmed_at: 2026-12-20
+  - id: status_log_work_order
+    from: {table: t_work_order_status_log, columns: [work_id]}
+    to: {table: t_work_order, columns: [id]}
+    relation_type: MANY_TO_ONE
+    join_role: STATUS_LOG_WORK_ORDER
+    evidence: [PRIMARY_KEY]
+    status: VERIFIED
+    confirmed_by: fixture-ddl-check
+    confirmed_at: 2026-12-20
+  - id: work_order_tag_work_order
+    from: {table: t_work_order_tag, columns: [work_id]}
+    to: {table: t_work_order, columns: [id]}
+    relation_type: MANY_TO_ONE
+    join_role: TAG_LINK_WORK_ORDER
+    evidence: [PRIMARY_KEY]
+    status: VERIFIED
+    confirmed_by: fixture-ddl-check
+    confirmed_at: 2026-12-20
+  - id: work_order_tag_tag
+    from: {table: t_work_order_tag, columns: [tag_id]}
+    to: {table: t_tag, columns: [id]}
+    relation_type: MANY_TO_ONE
+    join_role: TAG_LINK_TAG
+    evidence: [PRIMARY_KEY]
+    status: VERIFIED
+    confirmed_by: fixture-ddl-check
+    confirmed_at: 2026-12-20
+  - id: work_order_sla_policy
+    from: {table: t_work_order, columns: [tenant_id, priority]}
+    to: {table: t_sla_policy, columns: [tenant_id, priority]}
+    relation_type: MANY_TO_ONE
+    join_role: WORK_ORDER_SLA
+    evidence: [UNIQUE_KEY]
+    status: VERIFIED
+    confirmed_by: fixture-ddl-check
+    confirmed_at: 2026-12-20
+  - id: satisfaction_work_order
+    from: {table: t_satisfaction, columns: [work_id]}
+    to: {table: t_work_order, columns: [id]}
+    relation_type: ONE_TO_ONE
+    join_role: SATISFACTION_WORK_ORDER
+    evidence: [UNIQUE_KEY, PRIMARY_KEY]
+    status: VERIFIED
+    confirmed_by: fixture-ddl-check
+    confirmed_at: 2026-12-20
+  - id: contact_note_customer
+    from: {table: t_customer_contact_note, columns: [customer_id]}
+    to: {table: t_customer, columns: [id]}
+    relation_type: MANY_TO_ONE
+    join_role: CONTACT_NOTE_CUSTOMER
+    evidence: [PRIMARY_KEY]
+    status: VERIFIED
+    confirmed_by: fixture-ddl-check
+    confirmed_at: 2026-12-20
