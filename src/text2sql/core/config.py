@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     system_db_url: SecretStr
     business_db_url: SecretStr
+    seed_mysql57_admin_url: SecretStr | None = None
+    seed_mysql80_admin_url: SecretStr | None = None
+    eval_tenant_db_urls: dict[str, SecretStr] = Field(default_factory=dict)
     # Connect/read timeout of the t2s_ro connection only (metadata collection,
     # /readyz). Gateway query and EXPLAIN timeouts are separate (Spec 07).
     business_db_timeout_s: int = 5
