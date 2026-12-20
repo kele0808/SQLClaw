@@ -11,6 +11,7 @@ from text2sql.core.config import get_settings
 from text2sql.core.errors import AppError
 from text2sql.db.system import session_scope
 from text2sql.evaluation.dataset import DEFAULT_DIR, load_dataset
+from text2sql.evaluation.distractors import build_distractors
 from text2sql.evaluation.report import REPORT_DIR, write_report
 from text2sql.evaluation.runner import run
 from text2sql.evaluation.synthetic.seed import seed
@@ -34,6 +35,9 @@ def _parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--questions")
     evaluate.add_argument("--distractors", type=int, default=0)
     sub.add_parser("report").add_argument("run_id", type=int)
+    scale = sub.add_parser("distractors").add_subparsers(required=True).add_parser("build")
+    scale.add_argument("--count", type=int, required=True)
+    scale.add_argument("--seed", type=int, default=7)
     return parser
 
 
@@ -51,6 +55,10 @@ def _dispatch(args: argparse.Namespace) -> None:
             tables=[t.name for t in snap.tables], allow_partial=args.allow_partial
         )
         print(f"{len(dataset.questions)} questions, sha256={dataset.digest}")
+    elif args.command == "distractors":
+        with session_scope() as session:
+            rid = build_distractors(session, count=args.count, seed=args.seed)
+        print(f"release_id={rid}")
     elif args.command == "report":
         criteria = yaml.safe_load((DEFAULT_DIR / "criteria.yaml").read_text(encoding="utf-8"))
         print(write_report(args.run_id, REPORT_DIR, criteria["scale"]))

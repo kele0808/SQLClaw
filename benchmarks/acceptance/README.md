@@ -34,3 +34,14 @@ uv run python -m text2sql.evaluation report 1
 - [RSL-SQL 论文](https://arxiv.org/abs/2411.00073)讨论严格召回。丢失任意一张必需表都可能让后续 SQL 无法正确作答。
 - [Uber QueryGPT 工程博客](https://www.uber.com/blog/query-gpt/)将选表与生成效果分开度量。
 - [Spider 评测仓库](https://github.com/taoyds/test-suite-sql-eval)提供执行语义评测参考。本项目另处理重复行、数值容差和明确排序要求。
+
+## 规模实验
+
+在已同步演示库快照的环境中依次运行以下命令。每次将输出的候选 ID 用于同一数据源、同一规模的评测，使用正常候选版本测量 N=0。
+
+```bash
+uv run python -m text2sql.evaluation distractors build --count 100 --seed 7
+uv run python -m text2sql.evaluation distractors build --count 500 --seed 7
+```
+
+例如用 `run --predictor gold_sql --target mysql80 --release 5 --distractors 100` 检查派生版本归属。关系和语义保存在独立快照与 `build/distractors/`，只读连接仍指向原始租户视图。金标准自比没有检索过程，报告中的召回率为空。后续 Agent 基线才能反映选表受到的影响。请错开评测与演示库重建，重建期间指纹不完整会中断评测。
