@@ -1,0 +1,20 @@
+metric:
+  name: avg_satisfaction_score
+  display_name: 平均满意度
+  type: simple
+  expression:
+    aggregation: avg
+    table: t_satisfaction
+    column: score
+  time_dimension:
+    table: t_satisfaction
+    column: created_at
+  unit: 分
+  synonyms: []
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED
+  value_range:
+  - 1
+  - 5

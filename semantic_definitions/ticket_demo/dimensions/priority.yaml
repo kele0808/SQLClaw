@@ -1,0 +1,11 @@
+dimension:
+  name: priority
+  display_name: 优先级
+  source:
+    table: t_work_order
+    column: priority
+  join_paths: []
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED

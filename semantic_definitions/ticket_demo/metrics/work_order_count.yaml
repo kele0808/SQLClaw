@@ -1,0 +1,19 @@
+metric:
+  name: work_order_count
+  display_name: 工单数
+  type: simple
+  expression:
+    aggregation: count_distinct
+    table: t_work_order
+    column: id
+  time_dimension:
+    table: t_work_order
+    column: create_time
+  unit: 单
+  synonyms:
+  - 工单量
+  - 工单数量
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED

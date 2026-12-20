@@ -1,0 +1,21 @@
+dimension:
+  name: customer
+  display_name: 客户
+  source:
+    table: t_customer
+    column: customer_name
+    key_column: id
+  join_paths:
+  - role: WORK_ORDER_CUSTOMER
+    from_table: t_work_order
+    edges:
+    - work_order_customer
+    default: true
+    label: 按工单所属客户
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED
+  entity_lookup:
+    match: exact
+    max_candidates: 10

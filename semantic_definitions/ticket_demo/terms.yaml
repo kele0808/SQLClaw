@@ -1,0 +1,25 @@
+terms:
+- term: 处理效率
+  candidates:
+  - kind: metric
+    ref: avg_process_duration
+  - kind: metric
+    ref: work_order_completion_rate
+  default: null
+- term: 工单量
+  candidates:
+  - kind: metric
+    ref: work_order_count
+  default: work_order_count
+- term: 已完成工单数
+  candidates:
+  - kind: metric
+    ref: completed_work_order_count
+  - kind: metric
+    ref: created_completed_work_order_count
+  default: completed_work_order_count
+- term: 完成率
+  candidates:
+  - kind: metric
+    ref: work_order_completion_rate
+  default: work_order_completion_rate

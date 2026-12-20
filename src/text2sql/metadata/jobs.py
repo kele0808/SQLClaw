@@ -23,7 +23,9 @@ from text2sql.metadata.catalog.repository import latest_snapshot_id, load_snapsh
 from text2sql.metadata.catalog.value_store import save_value_build
 from text2sql.metadata.collector.mysql import collect_snapshot
 from text2sql.metadata.collector.values import collect_values, live_row_estimates
+from text2sql.metadata.release import get_active_release_id, get_release
 from text2sql.metadata.value_index import plan_value_columns
+from text2sql.release.bundle import load_bundle
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +109,17 @@ def run_value_index(
         if snapshot_id is None:
             raise AppError(METADATA_SNAPSHOT_NOT_FOUND, f"no snapshot for {datasource_id}", 404)
         snapshot = load_snapshot(session, snapshot_id)
+        declared: dict[str, tuple[str, ...]] = {}
+        active = get_active_release_id(session, datasource_id)
+        if active and get_release(session, active).semantic_version_id is not None:
+            bundle = load_bundle(session, active)
+            hard_include, hard_exclude = bundle.semantic.value_index_args()
+            exclude = set(exclude).union(hard_exclude)
+            if bundle.snapshot.snapshot_id == snapshot_id:
+                include = set(include).union(hard_include)
+                declared = {
+                    k: v for k, v in bundle.semantic.declared_values().items() if k not in exclude
+                }
     engine = get_business_engine()
     row_estimates = live_row_estimates(
         engine, snapshot.database_name, server_version=snapshot.server.version
@@ -121,7 +134,7 @@ def run_value_index(
     )
     collected = collect_values(
         engine,
-        decisions,
+        [d for d in decisions if d.key not in declared],
         max_distinct=settings.value_index_max_distinct,
         max_length=settings.value_index_max_value_length,
         timeout_ms=settings.value_index_timeout_ms,
@@ -135,16 +148,17 @@ def run_value_index(
             snapshot_id=snapshot_id,
             decisions=decisions,
             collected=collected,
+            declared_values=declared,
             created_by=requested_by,
         )
         _check_lease()
-    indexed = sum(c.skip_reason is None for c in collected)
+    indexed = sum(c.skip_reason is None for c in collected) + len(declared)
     result = ValueIndexResult(
         build_id=build_id,
         snapshot_id=snapshot_id,
         indexed_column_count=indexed,
         skipped_column_count=len(decisions) - indexed,
-        value_count=sum(len(c.values) for c in collected),
+        value_count=sum(len(c.values) for c in collected) + sum(map(len, declared.values())),
     )
     logger.info(
         "metadata_value_index_finished",

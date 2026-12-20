@@ -1,0 +1,22 @@
+metric:
+  name: created_completed_work_order_count
+  display_name: 创建后已完成工单数
+  type: simple
+  expression:
+    aggregation: count_distinct
+    table: t_work_order
+    column: id
+  time_dimension:
+    table: t_work_order
+    column: create_time
+  unit: 单
+  synonyms: []
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED
+  filters:
+  - column: status
+    operator: '='
+    value: 3
+  description: 按创建时间统计当前状态为已完成的工单，作为完成率分子

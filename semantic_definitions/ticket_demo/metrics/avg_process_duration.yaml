@@ -1,0 +1,28 @@
+metric:
+  name: avg_process_duration
+  display_name: 平均处理时长（每张工单）
+  description: 每张工单所有处理记录 duration 之和，再对工单求平均；无处理记录的工单不参与
+  type: simple
+  expression:
+    aggregation: avg
+    table: t_work_process
+    column: duration
+    per:
+      table: t_work_order
+      via_edge: process_work_order
+      aggregation: sum
+  filters: []
+  time_dimension:
+    table: t_work_order
+    column: create_time
+  unit: 秒
+  value_range:
+  - 0
+  - null
+  synonyms:
+  - 处理时长
+  - 平均处理时间
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED

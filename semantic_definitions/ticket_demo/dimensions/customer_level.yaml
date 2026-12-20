@@ -1,0 +1,17 @@
+dimension:
+  name: customer_level
+  display_name: 客户等级
+  source:
+    table: t_customer
+    column: customer_level
+  join_paths:
+  - role: WORK_ORDER_CUSTOMER
+    from_table: t_work_order
+    edges:
+    - work_order_customer
+    default: true
+    label: 按工单所属客户
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED

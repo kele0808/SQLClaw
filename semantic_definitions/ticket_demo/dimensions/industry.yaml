@@ -1,0 +1,31 @@
+dimension:
+  name: industry
+  display_name: 行业
+  source:
+    table: t_industry
+    column: industry_name
+    key_column: id
+  join_paths:
+  - role: WORK_ORDER_INDUSTRY
+    from_table: t_work_order
+    edges:
+    - work_order_industry
+    default: true
+    label: 按工单所属行业
+  - role: CUSTOMER_INDUSTRY
+    from_table: t_work_order
+    edges:
+    - work_order_customer
+    - customer_industry
+    default: false
+    label: 按客户当前行业
+  - role: CUSTOMER_INDUSTRY
+    from_table: t_customer
+    edges:
+    - customer_industry
+    default: true
+    label: 按客户当前行业
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED

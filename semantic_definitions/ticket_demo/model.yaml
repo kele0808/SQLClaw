@@ -1,0 +1,22 @@
+model:
+  name: ticket_demo
+  database: t2s_business
+  description: 合成工单库
+  domains:
+  - name: work_order
+    display_name: 工单
+    tables:
+    - t_work_*
+    - t_sla_policy
+    - t_tag
+  - name: customer
+    display_name: 客户
+    tables:
+    - t_customer*
+    - t_industry
+    - t_satisfaction
+  - name: org
+    display_name: 组织
+    tables:
+    - t_employee
+    - t_department

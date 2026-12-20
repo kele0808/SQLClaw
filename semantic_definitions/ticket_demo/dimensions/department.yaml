@@ -1,0 +1,37 @@
+dimension:
+  name: department
+  display_name: 部门
+  source:
+    table: t_department
+    column: department_name
+    key_column: id
+  join_paths:
+  - role: HANDLER_DEPARTMENT
+    from_table: t_work_order
+    edges:
+    - work_order_handler
+    - employee_department
+    default: true
+    label: 按工单处理人所在部门
+  - role: CREATOR_DEPARTMENT
+    from_table: t_work_order
+    edges:
+    - work_order_creator
+    - employee_department
+    label: 按工单创建人所在部门
+  - role: OPERATOR_DEPARTMENT
+    from_table: t_work_process
+    edges:
+    - process_operator
+    - employee_department
+    default: true
+    label: 按处理记录操作人所在部门
+  allows_fanout: false
+  entity_lookup: null
+  synonyms:
+  - 科室
+  - 团队
+  owner: demo-definer
+  reviewer: demo-reviewer
+  status: VERIFIED
+  reviewed_at: 2026-12-20

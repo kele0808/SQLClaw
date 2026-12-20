@@ -1,0 +1,20 @@
+metric:
+  name: total_process_duration
+  display_name: 总处理时长
+  type: simple
+  expression:
+    aggregation: sum
+    table: t_work_process
+    column: duration
+  time_dimension:
+    table: t_work_order
+    column: create_time
+  unit: 秒
+  synonyms: []
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED
+  value_range:
+  - 0
+  - null

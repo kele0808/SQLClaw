@@ -1,0 +1,11 @@
+dimension:
+  name: channel
+  display_name: 渠道
+  source:
+    table: t_work_order
+    column: channel
+  join_paths: []
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED

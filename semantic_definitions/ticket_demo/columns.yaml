@@ -1,0 +1,40 @@
+columns:
+  t_customer.contact_phone:
+    sensitivity: PII
+    masking: PHONE
+  t_customer.industry_name_old:
+    deprecated: true
+    note: 已由 industry_id 取代
+  t_customer.tenant_id:
+    role: tenant_key
+  t_customer_contact_note.tenant_id:
+    role: tenant_key
+  t_department.tenant_id:
+    role: tenant_key
+  t_employee.email:
+    sensitivity: PII
+    masking: EMAIL
+  t_employee.phone:
+    sensitivity: PII
+    masking: PHONE
+  t_employee.tenant_id:
+    role: tenant_key
+  t_industry.tenant_id:
+    role: tenant_key
+  t_satisfaction.tenant_id:
+    role: tenant_key
+  t_sla_policy.tenant_id:
+    role: tenant_key
+  t_tag.tenant_id:
+    role: tenant_key
+  t_work_order.legacy_status:
+    deprecated: true
+    note: 历史字段，以 status 为准
+  t_work_order.tenant_id:
+    role: tenant_key
+  t_work_order_status_log.tenant_id:
+    role: tenant_key
+  t_work_order_tag.tenant_id:
+    role: tenant_key
+  t_work_process.tenant_id:
+    role: tenant_key

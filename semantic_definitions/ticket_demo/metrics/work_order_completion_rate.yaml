@@ -1,0 +1,19 @@
+metric:
+  name: work_order_completion_rate
+  display_name: 工单完成率
+  type: ratio
+  numerator: created_completed_work_order_count
+  denominator: work_order_count
+  time_dimension:
+    column: create_time
+  value_range:
+  - 0
+  - 1
+  owner: demo-definer
+  reviewer: demo-reviewer
+  status: VERIFIED
+  reviewed_at: 2026-12-20
+  unit: 比例
+  synonyms:
+  - 完成率
+  description: 选定期间创建的工单中，当前已完成的占比

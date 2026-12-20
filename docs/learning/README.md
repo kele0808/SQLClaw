@@ -14,3 +14,4 @@
 | 02 | [Worker：从队列领任务并执行](02-worker.md) | `src/text2sql/jobs/worker.py` |
 | 03 | [从 MySQL 表结构到可查询的元数据目录](03-metadata-catalog.md) | `src/text2sql/metadata/` |
 | 04 | [从列对到关联树](04-join-graph.md) | `src/text2sql/graph/` |
+| 05 | [从业务口径到可复现的候选版本](05-semantic-releases.md) | `src/text2sql/semantic/`、`src/text2sql/release/` |

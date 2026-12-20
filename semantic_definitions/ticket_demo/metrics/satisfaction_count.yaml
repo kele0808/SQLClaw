@@ -1,0 +1,17 @@
+metric:
+  name: satisfaction_count
+  display_name: 评价数
+  type: simple
+  expression:
+    aggregation: count_distinct
+    table: t_satisfaction
+    column: id
+  time_dimension:
+    table: t_satisfaction
+    column: created_at
+  unit: 条
+  synonyms: []
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED

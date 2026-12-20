@@ -30,6 +30,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 import text2sql.evaluation.models  # noqa: F401
 import text2sql.graph.records  # noqa: F401
+import text2sql.semantic.records  # noqa: F401
 from text2sql.db.models.base import Base
 
 # Snapshot tables guarded by the `metadata_snapshot_immutable` trigger function.
@@ -266,7 +267,9 @@ class MetadataRelease(Base):
     join_graph_version_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("join_graph_version.id")
     )
-    semantic_version_id: Mapped[int | None] = mapped_column(BigInteger)
+    semantic_version_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("semantic_version.id")
+    )
     prompt_version: Mapped[str | None] = mapped_column(String(80))
     model_version: Mapped[str | None] = mapped_column(String(160))
     db_dialect: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -415,5 +418,6 @@ class MetadataValue(Base):
         BigInteger, ForeignKey("metadata_value_column.id", ondelete="CASCADE"), nullable=False
     )
     tenant_key: Mapped[str | None] = mapped_column(String(64))
+    is_declared: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     value: Mapped[str] = mapped_column(Text, nullable=False)
     value_norm: Mapped[str] = mapped_column(Text, nullable=False)

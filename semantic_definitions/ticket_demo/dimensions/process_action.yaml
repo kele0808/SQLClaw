@@ -1,0 +1,11 @@
+dimension:
+  name: process_action
+  display_name: 处理动作
+  source:
+    table: t_work_process
+    column: action
+  join_paths: []
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED

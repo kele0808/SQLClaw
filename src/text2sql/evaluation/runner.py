@@ -1,7 +1,5 @@
 """Offline evaluation against one pinned release and one fixture fingerprint."""
 
-import shutil
-import subprocess
 import time
 from collections.abc import Sequence
 from contextlib import ExitStack
@@ -12,6 +10,7 @@ from pathlib import Path
 import yaml
 
 from text2sql.core.config import get_settings
+from text2sql.core.revision import git_commit
 from text2sql.db.system import session_scope
 from text2sql.evaluation import metrics
 from text2sql.evaluation.comparison import CompareOptions, CompareResult, compare_results
@@ -31,22 +30,6 @@ from text2sql.observability.trace_context import (
     reset_trace_id,
     set_trace_id,
 )
-
-
-def _commit() -> str | None:
-    git = shutil.which("git")
-    if not git:
-        return None
-    try:
-        return subprocess.check_output(  # noqa: S603 - fixed arguments, no shell
-            [git, "rev-parse", "HEAD"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-            cwd=Path(__file__).parent,
-            timeout=3,
-        ).strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
 
 
 def _evaluate(
@@ -173,7 +156,7 @@ def run(
         datasource_id=source,
         release_id=release_id,
         predictor=predictor.name,
-        git_commit=_commit(),
+        git_commit=git_commit(),
         status="RUNNING",
         summary={},
         verdict="NOT_EVALUATED",

@@ -1,0 +1,20 @@
+dimension:
+  name: tag
+  display_name: 标签
+  source:
+    table: t_tag
+    column: tag_name
+    key_column: id
+  join_paths:
+  - role: WORK_ORDER_TAG
+    from_table: t_work_order
+    edges:
+    - work_order_tag_work_order
+    - work_order_tag_tag
+    default: true
+    label: 按工单标签
+  allows_fanout: true
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED

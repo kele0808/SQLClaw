@@ -1,0 +1,17 @@
+metric:
+  name: process_record_count
+  display_name: 处理记录数
+  type: simple
+  expression:
+    aggregation: count_distinct
+    table: t_work_process
+    column: id
+  time_dimension:
+    table: t_work_process
+    column: process_time
+  unit: 条
+  synonyms: []
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED

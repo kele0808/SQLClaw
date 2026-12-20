@@ -176,3 +176,29 @@ def test_missing_column_result_cannot_publish_partial_build(metadata_db: Engine)
                 created_by="test",
             )
         assert latest_value_build(session, "ds_test") is None
+
+
+def test_declarations_are_shared_but_unscoped_samples_are_not(metadata_db: Engine) -> None:
+    with Session(metadata_db) as session, session.begin():
+        sid = save_snapshot(session, make_snapshot_data()).snapshot_id
+        decision = ColumnDecision("t_order", "pay_channel", None, None)
+        sample = CollectedColumn(
+            "t_order", "pay_channel", ((None, "ALIPAY"), (None, "LOCAL_ONLY")), None
+        )
+        save_value_build(
+            session,
+            datasource_id="ds_test",
+            snapshot_id=sid,
+            created_by="fixture",
+            decisions=[decision],
+            collected=[sample],
+            declared_values={decision.key: ("ALIPAY", "WECHAT")},
+        )
+        for tenant in ("1001", "1002", None):
+            matches = search_values(
+                session, datasource_id="ds_test", text_value="上月 ALIPAY 订单数", tenant_key=tenant
+            )
+            assert [(m.value, m.exact) for m in matches] == [("ALIPAY", True)]
+        assert not search_values(
+            session, datasource_id="ds_test", text_value="LOCAL_ONLY", tenant_key="1001"
+        )

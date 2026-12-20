@@ -6,7 +6,7 @@ latest `KEEP_BUILDS` builds of a data source are kept; older ones are deleted
 (the child rows go with them through `ON DELETE CASCADE`).
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -56,6 +56,7 @@ def save_value_build(
     decisions: Sequence[ColumnDecision],
     collected: Sequence[CollectedColumn],
     created_by: str,
+    declared_values: Mapping[str, tuple[str, ...]] | None = None,
 ) -> int:
     """Serialize publication and retention per datasource, after MySQL collection."""
     session.execute(
@@ -67,16 +68,22 @@ def save_value_build(
     if snapshot is None or snapshot.datasource_id != datasource_id:
         raise ValueError("snapshot does not belong to this datasource")
 
+    declared = declared_values or {}
     by_key = {c.key: c for c in collected}
     rows: list[tuple[str, str | None, tuple[tuple[str | None, str], ...]]] = []
     for decision in decisions:
         found = by_key.get(decision.key)
-        if decision.eligible and found is None:
+        if decision.eligible and found is None and decision.key not in declared:
             raise ValueError(f"missing collection result for {decision.key}")
         reason = decision.skip_reason or (found.skip_reason if found else None)
         values = found.values if found is not None and reason is None else ()
         if any((tenant is None) != (decision.tenant_column is None) for tenant, _ in values):
             raise ValueError(f"tenant key mismatch for {decision.key}")
+        if public := declared.get(decision.key):
+            # A declaration can cover large tables without a business read.
+            # Preserve scoped samples, including other values in the same column.
+            values = tuple(dict.fromkeys((*values, *((None, v) for v in public))))
+            reason = None
         rows.append((decision.key, reason, values))
     build = MetadataValueBuild(
         datasource_id=datasource_id,
@@ -100,7 +107,7 @@ def save_value_build(
     ]
     session.add_all(columns)
     session.flush()
-    for column, (_, _, column_values) in zip(columns, rows, strict=True):
+    for column, (key, _, column_values) in zip(columns, rows, strict=True):
         if column_values:
             session.execute(
                 insert(MetadataValue),
@@ -109,6 +116,7 @@ def save_value_build(
                         "build_id": build.id,
                         "column_id": column.id,
                         "tenant_key": tenant,
+                        "is_declared": tenant is None and value in declared.get(key, ()),
                         "value": value,
                         "value_norm": normalize_value(value),
                     }
@@ -175,7 +183,8 @@ _SEARCH_SQL = text(
         WHERE v.build_id = (
             SELECT max(id) FROM metadata_value_build WHERE datasource_id = :datasource
         )
-          AND v.tenant_key IS NOT DISTINCT FROM :tenant
+          AND (v.tenant_key IS NOT DISTINCT FROM :tenant
+               OR (v.tenant_key IS NULL AND v.is_declared))
           AND (:all_columns OR c.column_key = ANY(CAST(:columns AS text[])))
     ), hits AS (
         SELECT column_key, value, 1.0 AS score, true AS exact

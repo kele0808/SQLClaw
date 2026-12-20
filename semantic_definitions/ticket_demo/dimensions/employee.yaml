@@ -1,0 +1,33 @@
+dimension:
+  name: employee
+  display_name: 员工
+  source:
+    table: t_employee
+    column: employee_name
+    key_column: id
+  join_paths:
+  - role: WORK_ORDER_CREATOR
+    from_table: t_work_order
+    edges:
+    - work_order_creator
+    default: false
+    label: 按工单创建人
+  - role: WORK_ORDER_HANDLER
+    from_table: t_work_order
+    edges:
+    - work_order_handler
+    default: false
+    label: 按工单处理人
+  - role: PROCESS_OPERATOR
+    from_table: t_work_process
+    edges:
+    - process_operator
+    default: true
+    label: 按处理记录操作人
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED
+  entity_lookup:
+    match: exact
+    max_candidates: 10

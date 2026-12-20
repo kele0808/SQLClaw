@@ -1,0 +1,17 @@
+metric:
+  name: customer_count
+  display_name: 客户数
+  type: simple
+  expression:
+    aggregation: count_distinct
+    table: t_customer
+    column: id
+  time_dimension:
+    table: t_customer
+    column: created_at
+  unit: 家
+  synonyms: []
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED

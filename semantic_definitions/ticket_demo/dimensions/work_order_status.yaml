@@ -1,0 +1,11 @@
+dimension:
+  name: work_order_status
+  display_name: 工单状态
+  source:
+    table: t_work_order
+    column: status
+  join_paths: []
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: 2026-12-20
+  status: VERIFIED

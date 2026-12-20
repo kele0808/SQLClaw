@@ -1,0 +1,76 @@
+enums:
+- column: t_work_order.status
+  values:
+  - code: 1
+    label: 新建
+    synonyms:
+    - 待处理
+  - code: 2
+    label: 处理中
+  - code: 3
+    label: 已完成
+    synonyms:
+    - 完成
+    - 已解决
+  - code: 4
+    label: 已取消
+  - code: 5
+    label: 已关闭
+  owner: demo-definer
+  reviewer: demo-reviewer
+  status: VERIFIED
+  reviewed_at: &id001 2026-12-20
+- column: t_customer.customer_level
+  values:
+  - code: 1
+    label: 普通
+  - code: 2
+    label: 重要
+  - code: 3
+    label: 战略
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: *id001
+  status: VERIFIED
+- column: t_work_order.priority
+  values:
+  - code: 1
+    label: 低
+  - code: 2
+    label: 中
+  - code: 3
+    label: 高
+  - code: 4
+    label: 紧急
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: *id001
+  status: VERIFIED
+- column: t_work_order.channel
+  values:
+  - code: phone
+    label: 电话
+  - code: web
+    label: 网页
+  - code: email
+    label: 邮件
+  - code: wechat
+    label: 微信
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: *id001
+  status: VERIFIED
+- column: t_work_process.action
+  values:
+  - code: assign
+    label: 分派
+  - code: reply
+    label: 回复
+  - code: transfer
+    label: 转派
+  - code: resolve
+    label: 解决
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: *id001
+  status: VERIFIED

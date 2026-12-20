@@ -1,0 +1,22 @@
+default_time_range:
+  type: RELATIVE
+  value: 30
+  unit: DAY
+default_limit: 100
+default_filters:
+  t_work_order:
+  - column: is_deleted
+    operator: '='
+    value: 0
+  t_customer:
+  - column: is_deleted
+    operator: '='
+    value: 0
+  t_employee:
+  - column: is_deleted
+    operator: '='
+    value: 0
+  t_department:
+  - column: is_deleted
+    operator: '='
+    value: 0
