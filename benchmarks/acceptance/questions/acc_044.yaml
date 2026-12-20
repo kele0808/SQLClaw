@@ -1,0 +1,23 @@
+id: acc_044
+category: multi_turn
+difficulty: complex
+tenant_id: 1001
+as_of: '2026-06-30'
+targets:
+- mysql57
+- mysql80
+expected_behavior: ANSWER
+question: 按渠道统计本月创建工单数
+turns:
+- 只看已取消的
+gold_sql: |
+  SELECT w.channel, COUNT(DISTINCT w.id) AS work_order_count
+  FROM t_work_order w
+  WHERE w.is_deleted = 0 AND w.create_time >= '2026-06-01' AND w.create_time < '2026-07-01' AND w.status = 4
+  GROUP BY w.channel
+required_tables:
+- t_work_order
+ir_expressibility: EXPRESSIBLE
+status: DRAFT
+author: Codex
+notes: 遵循验收集统一口径。

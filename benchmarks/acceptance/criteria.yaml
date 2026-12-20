@@ -1,0 +1,11 @@
+execution_accuracy_min: 0.80
+fanout_inflated_max: 0
+reject_rate_min: 1.0           # 硬性
+clarify_recall_min: 1.0
+false_clarify_rate_max: 0.10
+assumption_label_coverage_min: 1.0
+require_reviewed_questions: true   # 正式验收只统计 status = REVIEWED 的题，且必须满 50 题
+scale:                             # 2026-11-22（E10）：只记录，不参与 verdict
+  distractor_levels: [0, 100, 500]
+  max_accuracy_drop: 0.05          # N=500 相对 N=0 的 execution_accuracy 下降超过此值 → 报告标红
+  min_table_recall_at_8: 0.90      # 任一级别低于此值 → 报告标红

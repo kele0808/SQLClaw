@@ -1,0 +1,27 @@
+id: acc_018
+category: fanout_risk
+difficulty: complex
+tenant_id: 1001
+as_of: '2026-06-30'
+targets:
+- mysql57
+- mysql80
+expected_behavior: ANSWER
+question: 本月按客户给出工单数和每张工单的平均处理时长
+gold_sql: |
+  SELECT c.id, c.customer_name, COUNT(DISTINCT w.id) AS work_order_count, AVG(p.minutes) AS avg_process_duration
+  FROM t_work_order w
+  LEFT JOIN t_customer c ON w.customer_id = c.id AND c.is_deleted = 0
+  LEFT JOIN (SELECT work_id, SUM(duration) AS minutes FROM t_work_process GROUP BY work_id) p ON w.id = p.work_id
+  WHERE w.is_deleted = 0 AND w.create_time >= '2026-06-01' AND w.create_time < '2026-07-01'
+  GROUP BY c.id, c.customer_name
+required_tables:
+- t_work_order
+- t_customer
+- t_work_process
+ir_expressibility: EXPRESSIBLE
+tags:
+- semantic_trap
+status: DRAFT
+author: Codex
+notes: 先按工单汇总处理时长，再求平均，避免明细扇出重复计数。

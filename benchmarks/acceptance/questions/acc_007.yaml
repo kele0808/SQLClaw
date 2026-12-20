@@ -1,0 +1,21 @@
+id: acc_007
+category: single_table
+difficulty: simple
+tenant_id: 1001
+as_of: '2026-06-30'
+targets:
+- mysql57
+- mysql80
+expected_behavior: ANSWER
+question: 最近30天每种处理动作有多少条处理记录？
+gold_sql: |
+  SELECT action, COUNT(DISTINCT id) AS process_record_count
+  FROM t_work_process
+  WHERE process_time >= '2026-06-01' AND process_time < '2026-07-01'
+  GROUP BY action
+required_tables:
+- t_work_process
+ir_expressibility: EXPRESSIBLE
+status: DRAFT
+author: Codex
+notes: 遵循验收集统一口径。

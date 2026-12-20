@@ -1,0 +1,27 @@
+id: acc_021
+category: fanout_risk
+difficulty: complex
+tenant_id: 1001
+as_of: '2026-06-30'
+targets:
+- mysql57
+- mysql80
+expected_behavior: ANSWER
+question: 六月创建的工单按标签各有多少张？
+gold_sql: |
+  SELECT t.id, t.tag_name, COUNT(DISTINCT w.id) AS work_order_count
+  FROM t_work_order w
+  LEFT JOIN t_work_order_tag b ON b.work_id = w.id
+  LEFT JOIN t_tag t ON t.id = b.tag_id
+  WHERE w.is_deleted = 0 AND w.create_time >= '2026-06-01' AND w.create_time < '2026-07-01'
+  GROUP BY t.id, t.tag_name
+required_tables:
+- t_work_order
+- t_work_order_tag
+- t_tag
+ir_expressibility: EXPRESSIBLE
+tags:
+- semantic_trap
+status: DRAFT
+author: Codex
+notes: 多标签工单按组去重，保留无标签分组。

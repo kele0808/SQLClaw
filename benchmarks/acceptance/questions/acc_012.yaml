@@ -1,0 +1,23 @@
+id: acc_012
+category: many_to_one_join
+difficulty: medium
+tenant_id: 1001
+as_of: '2026-06-30'
+targets:
+- mysql57
+- mysql80
+expected_behavior: ANSWER
+question: 本月按创建人统计创建的工单数
+gold_sql: |
+  SELECT e.id, e.employee_name, COUNT(DISTINCT w.id) AS work_order_count
+  FROM t_work_order w
+  LEFT JOIN t_employee e ON w.creator_id = e.id AND e.is_deleted = 0
+  WHERE w.is_deleted = 0 AND w.create_time >= '2026-06-01' AND w.create_time < '2026-07-01'
+  GROUP BY e.id, e.employee_name
+required_tables:
+- t_work_order
+- t_employee
+ir_expressibility: EXPRESSIBLE
+status: DRAFT
+author: Codex
+notes: 遵循验收集统一口径。

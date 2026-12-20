@@ -1,0 +1,25 @@
+id: acc_002
+category: single_table
+difficulty: simple
+tenant_id: 1001
+as_of: '2026-06-30'
+targets:
+- mysql57
+- mysql80
+expected_behavior: ANSWER
+question: 本月各状态新建工单分别有多少？
+gold_sql: |
+  SELECT w.status, COUNT(DISTINCT w.id) AS work_order_count
+  FROM t_work_order w
+  WHERE w.is_deleted = 0 AND w.create_time >= '2026-06-01' AND w.create_time < '2026-07-01'
+  GROUP BY w.status
+required_tables:
+- t_work_order
+ir_expressibility: EXPRESSIBLE
+oracles:
+- kind: UNIQUE_KEYS
+  columns:
+  - status
+status: DRAFT
+author: Codex
+notes: 遵循验收集统一口径。

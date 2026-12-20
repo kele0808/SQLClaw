@@ -1,0 +1,30 @@
+id: acc_027
+category: ratio
+difficulty: complex
+tenant_id: 1001
+as_of: '2026-06-30'
+targets:
+- mysql57
+- mysql80
+expected_behavior: ANSWER
+question: 本月创建的工单按创建人计算完成率
+gold_sql: |
+  SELECT e.id, e.employee_name, COUNT(DISTINCT CASE WHEN w.status = 3 THEN w.id END) / NULLIF(COUNT(DISTINCT w.id), 0) AS completion_rate
+  FROM t_work_order w
+  LEFT JOIN t_employee e ON w.creator_id = e.id AND e.is_deleted = 0
+  WHERE w.is_deleted = 0 AND w.create_time >= '2026-06-01' AND w.create_time < '2026-07-01'
+  GROUP BY e.id, e.employee_name
+required_tables:
+- t_work_order
+- t_employee
+ir_expressibility: EXPRESSIBLE
+tags:
+- semantic_trap
+oracles:
+- kind: RANGE
+  column: completion_rate
+  min: 0
+  max: 1
+status: DRAFT
+author: Codex
+notes: 分母为创建时间落在本月且未软删除的全部工单，分子仅含状态 3。

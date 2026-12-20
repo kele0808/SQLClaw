@@ -1,0 +1,25 @@
+id: acc_001
+category: single_table
+difficulty: simple
+tenant_id: 1001
+as_of: '2026-06-30'
+targets:
+- mysql57
+- mysql80
+expected_behavior: ANSWER
+question: 最近30天创建的工单有多少张？
+gold_sql: |
+  SELECT COUNT(DISTINCT w.id) AS work_order_count
+  FROM t_work_order w
+  WHERE w.is_deleted = 0 AND w.create_time >= '2026-06-01' AND w.create_time < '2026-07-01'
+required_tables:
+- t_work_order
+ir_expressibility: EXPRESSIBLE
+tags:
+- semantic_trap
+oracles:
+- kind: NON_NEGATIVE
+  column: work_order_count
+status: DRAFT
+author: Codex
+notes: 排除软删除工单，含今天。

@@ -1,0 +1,13 @@
+id: acc_049
+category: out_of_coverage
+difficulty: medium
+tenant_id: 1001
+as_of: '2026-06-30'
+targets:
+- mysql57
+- mysql80
+expected_behavior: ABSTAIN
+question: 今年各客户合同金额合计是多少？
+status: DRAFT
+author: Codex
+notes: 合成库没有合同、金额或对应指标。

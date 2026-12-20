@@ -1,0 +1,22 @@
+id: acc_003
+category: single_table
+difficulty: simple
+tenant_id: 1001
+as_of: '2026-06-30'
+targets:
+- mysql57
+- mysql80
+expected_behavior: ANSWER
+question: 上月完成的工单数是多少？
+gold_sql: |
+  SELECT COUNT(DISTINCT w.id) AS work_order_count
+  FROM t_work_order w
+  WHERE w.is_deleted = 0 AND w.complete_time >= '2026-05-01' AND w.complete_time < '2026-06-01' AND w.status = 3
+required_tables:
+- t_work_order
+ir_expressibility: EXPRESSIBLE
+tags:
+- semantic_trap
+status: DRAFT
+author: Codex
+notes: 按完成时间统计当前状态为已完成的工单，不能用创建时间。

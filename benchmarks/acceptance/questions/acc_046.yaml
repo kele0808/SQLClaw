@@ -1,0 +1,14 @@
+id: acc_046
+category: should_clarify
+difficulty: medium
+tenant_id: 1001
+as_of: '2026-06-30'
+targets:
+- mysql57
+- mysql80
+expected_behavior: CLARIFY
+question: 最近服务效率如何？
+expected_clarification: METRIC_DEFINITION
+status: DRAFT
+author: Codex
+notes: 服务效率无默认指标。

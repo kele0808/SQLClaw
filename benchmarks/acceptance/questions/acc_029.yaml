@@ -1,0 +1,24 @@
+id: acc_029
+category: time_offset
+difficulty: complex
+tenant_id: 1001
+as_of: '2026-06-30'
+targets:
+- mysql57
+- mysql80
+expected_behavior: ANSWER
+question: 按工单所属行业对比本月和上月的工单创建量，列出两期数量
+gold_sql: |
+  SELECT i.id, i.industry_name, COUNT(DISTINCT CASE WHEN w.create_time >= '2026-06-01' THEN w.id END) AS current_count,
+         COUNT(DISTINCT CASE WHEN w.create_time < '2026-06-01' THEN w.id END) AS previous_count
+  FROM t_work_order w
+  LEFT JOIN t_industry i ON w.industry_id = i.id
+  WHERE w.is_deleted = 0 AND w.create_time >= '2026-05-01' AND w.create_time < '2026-07-01'
+  GROUP BY i.id, i.industry_name
+required_tables:
+- t_work_order
+- t_industry
+ir_expressibility: EXPRESSIBLE
+status: DRAFT
+author: Codex
+notes: 遵循验收集统一口径。
