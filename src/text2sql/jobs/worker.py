@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 Handler = Callable[[dict[str, Any]], None]
 
 _HANDLERS: dict[str, Handler] = {}
-HANDLER_MODULES = ("text2sql.metadata.jobs",)
+HANDLER_MODULES = ("text2sql.metadata.jobs", "text2sql.evaluation.jobs")
 
 
 def register(kind: str) -> Callable[[Handler], Handler]:

@@ -1,21 +1,23 @@
+from collections.abc import Mapping
+
 import pytest
 from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.exc import DBAPIError
 
 from tests.integration.conftest import require_env
-from text2sql.evaluation.synthetic.seed import seed, tenant_url
+from text2sql.evaluation.synthetic.fingerprint import Fingerprint
+from text2sql.evaluation.synthetic.seed import tenant_url
 from text2sql.metadata.collector.mysql import collect_snapshot
 
 pytestmark = pytest.mark.integration
 
 
-def test_seed_both_servers_and_verify_isolation() -> None:
-    if require_env("T2S_TEST_SEED_DEMO") != "1":
-        pytest.skip("ticket demo reset disabled")
-    fingerprints = []
+def test_seed_both_servers_and_verify_isolation(
+    demo_fingerprints: Mapping[str, Fingerprint],
+) -> None:
+    fingerprints = list(demo_fingerprints.values())
     for target in ("mysql57", "mysql80"):
         admin = require_env(f"T2S_TEST_{target.upper()}_ADMIN_URL")
-        fingerprints.append(seed(target, admin))
         engine = create_engine(require_env(f"T2S_TEST_{target.upper()}_URL"))
         try:
             data = collect_snapshot(engine, target)

@@ -1,0 +1,105 @@
+import json
+from collections.abc import Mapping
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from pydantic import SecretStr
+from sqlalchemy import Engine, create_engine, make_url, select
+
+from tests.integration.conftest import REPO_ROOT, require_env
+from text2sql.core.config import get_settings
+from text2sql.db.system import session_scope
+from text2sql.evaluation.dataset import Target
+from text2sql.evaluation.executor import FixtureExecutor
+from text2sql.evaluation.models import EvalResult, EvalRun
+from text2sql.evaluation.predictors.base import EvalItem, Prediction, RunContext
+from text2sql.evaluation.runner import run
+from text2sql.evaluation.synthetic.fingerprint import Fingerprint
+from text2sql.evaluation.synthetic.seed import tenant_url
+from text2sql.metadata.catalog.repository import save_snapshot
+from text2sql.metadata.collector.mysql import collect_snapshot
+from text2sql.metadata.release import create_release
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.mark.parametrize("target", ["mysql57", "mysql80"])
+def test_gold_roundtrip_and_changed_fingerprint(
+    migrated_db: Engine,
+    target: Target,
+    tmp_path: Path,
+    demo_fingerprints: Mapping[str, Fingerprint],
+) -> None:
+    if require_env("T2S_TEST_SEED_DEMO") != "1":
+        pytest.skip("demo disabled")
+    admin = make_url(require_env(f"T2S_TEST_{target.upper()}_ADMIN_URL"))
+    url = require_env(f"T2S_TEST_{target.upper()}_URL")
+    settings = get_settings()
+    settings.datasource_id = "eval_" + target
+    settings.business_db_url = SecretStr(url)
+    settings.eval_tenant_db_urls = {
+        "1001": SecretStr(tenant_url(admin, 1001).render_as_string(hide_password=False))
+    }
+    engine = create_engine(url)
+    try:
+        data = collect_snapshot(engine, settings.datasource_id)
+    finally:
+        engine.dispose()
+    with session_scope() as session:
+        sid = save_snapshot(session, data).snapshot_id
+        rid = create_release(
+            session, datasource_id=settings.datasource_id, snapshot_id=sid, created_by="test"
+        )
+    root = REPO_ROOT / "benchmarks/acceptance"
+    result = run(target=target, release_id=rid, root=root, output=tmp_path)
+    assert result.status == "COMPLETED"
+    assert result.summary["execution_accuracy"] == 1.0
+    assert result.summary["stage"] is None
+    assert result.summary["counts"]["skipped"] == 3
+    assert result.summary["counts"]["errors"] == 0
+    assert result.verdict != "PASS"
+    with session_scope() as session:
+        assert session.get(EvalRun, result.id)
+        assert len(session.scalars(select(EvalResult).filter_by(run_id=result.id)).all()) == 50
+    for filename in ("report.md", "report.json"):
+        assert (tmp_path / str(result.id) / filename).is_file()
+    with patch("text2sql.evaluation.runner.fingerprint", side_effect=["a" * 64, "b" * 64]):
+        changed = run(
+            target=target, release_id=rid, root=root, output=tmp_path, questions=["acc_001"]
+        )
+        assert changed.status == "INVALID" and changed.verdict != "PASS"
+    with pytest.raises(ValueError, match="datasource"):
+        run(target=target, release_id=rid, root=root, output=tmp_path, distractors=100)
+
+    class BrokenFirst:
+        name = "broken_first"
+
+        def predict(self, item: EvalItem, ctx: RunContext) -> Prediction:
+            if item.question.id == "acc_001":
+                raise RuntimeError("sensitive driver message")
+            return Prediction("ANSWER", sql=item.question.sql_for(item.target))
+
+    failed = run(
+        target=target,
+        release_id=rid,
+        root=root,
+        output=tmp_path,
+        predictor=BrokenFirst(),
+        questions=["acc_001", "acc_002"],
+    )
+    assert failed.summary["counts"]["errors"] == 1
+    assert failed.summary["execution_accuracy"] == 0.5
+    report = (tmp_path / str(failed.id) / "report.json").read_text()
+    assert "sensitive driver message" not in report
+    assert "RuntimeError" in report
+    assert json.loads(report)["changes"]["new_failures"] == ["acc_001"]
+    with ExitStack() as stack:
+        executor = FixtureExecutor(stack, target)
+        with pytest.raises(ValueError, match="row limit"):
+            executor.execute(1001, "SELECT id FROM t_work_process")
+        assert executor.execute(1001, "SELECT 1").rows == ((1,),)
+        settings.eval_tenant_db_urls["1002"] = settings.eval_tenant_db_urls["1001"]
+        with pytest.raises(ValueError, match="account"):
+            executor.execute(1002, "SELECT 1")

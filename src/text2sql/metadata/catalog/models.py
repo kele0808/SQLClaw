@@ -28,6 +28,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
+import text2sql.evaluation.models  # noqa: F401
 from text2sql.db.models.base import Base
 
 # Snapshot tables guarded by the `metadata_snapshot_immutable` trigger function.
@@ -271,7 +272,9 @@ class MetadataRelease(Base):
     evaluation_status: Mapped[str] = mapped_column(
         String(16), nullable=False, server_default="NOT_RUN"
     )
-    eval_run_id: Mapped[int | None] = mapped_column(BigInteger)
+    eval_run_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("eval_run.id", use_alter=True)
+    )
     created_by: Mapped[str] = mapped_column(String(128), nullable=False)
     note: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     created_at: Mapped[datetime] = _created_at()

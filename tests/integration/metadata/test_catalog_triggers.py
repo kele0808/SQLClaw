@@ -74,12 +74,21 @@ def test_release_components_are_immutable(metadata_db: Engine) -> None:
 def test_release_status_fields_can_change(metadata_db: Engine) -> None:
     _, release_id = _seed(metadata_db)
     with metadata_db.begin() as conn:
+        run_id = conn.scalar(
+            text("""
+            INSERT INTO eval_run (dataset_name, dataset_hash, data_fingerprint, target,
+              datasource_id, release_id, predictor, status, summary, verdict, requested_by)
+            VALUES ('acceptance', repeat('c',64), repeat('d',64), 'mysql80', 'ds_trig',
+              :rid, 'test', 'COMPLETED', '{}', 'PASS', 'tester') RETURNING id
+        """),
+            {"rid": release_id},
+        )
         conn.execute(
             text(
                 "UPDATE metadata_release SET status = 'PUBLISHED', evaluation_status = 'PASSED', "
-                "eval_run_id = 7, note = 'ok' WHERE id = :rid"
+                "eval_run_id = :run_id, note = 'ok' WHERE id = :rid"
             ),
-            {"rid": release_id},
+            {"rid": release_id, "run_id": run_id},
         )
         status = conn.execute(
             text("SELECT status FROM metadata_release WHERE id = :rid"), {"rid": release_id}

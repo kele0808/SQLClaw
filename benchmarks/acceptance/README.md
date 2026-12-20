@@ -9,3 +9,28 @@
 5. 事实表的软删除条件写在 WHERE 中，维度表使用 LEFT JOIN 并在 ON 中排除软删除行。保留匹配不到的 NULL 组。重名实体按编号分组，明细先聚合到指标粒度，标签按组去重。
 6. Top-N 保留并列名次，NULL 排序值不参评。仅在要求排序且次序唯一时开启 `order_sensitive`。真值须包含全部要求的维度和指标，列顺序与别名允许不同。
 7. `semantic_trap` 题在 notes 中注明错用时间、过滤、粒度或计数的后果。断言只使用固定语法。弃答题注明缺失的事实或语义定义。
+
+## 本地运行
+
+在仓库根目录使用独立 Compose 实例和 `.env.example` 的本地参数。默认对接 MySQL 8.0。`seed` 会重建演示表与视图，仅用于可重置的本地库。已有数据可跳过该命令。集成测试另需显式设置 `T2S_TEST_SEED_DEMO=1`。
+
+```bash
+uv run alembic upgrade head
+uv run python -m text2sql.evaluation seed --target mysql80
+uv run python -m text2sql.metadata sync
+uv run python -m text2sql.evaluation validate-dataset
+uv run python -m text2sql.metadata release create --by dev
+# 将下面的 ID 换成上一步输出的 release_id
+uv run python -m text2sql.evaluation run --target mysql80 --predictor gold_sql --release 1
+uv run python -m text2sql.evaluation report 1
+```
+
+切到 5.7 时同时更换 `T2S_DATASOURCE_ID`、`T2S_BUSINESS_DB_URL`、`T2S_EVAL_TENANT_DB_URLS` 和 `--target`，再为该数据源创建独立 release。评测只读账号和指纹连接须指向同一实例。使用 `--questions acc_001,acc_002` 定位回归。worker 的 `evaluation.run` 只接受 predictor、target、release_id、requested_by 四个字段。
+
+在 `reports/eval/<run_id>/` 阅读报告。指纹变动记为 INVALID。单题错误计入分母，后续题继续。多轮题等 Spec 09 接入。对照只选数据集和指纹一致的历史，规模曲线还会排除部分题目运行。金标准自比可发现视图库、方言、数据或比对器故障，无法衡量模型能力。
+
+### 参考资料
+
+- [RSL-SQL 论文](https://arxiv.org/abs/2411.00073)讨论严格召回。丢失任意一张必需表都可能让后续 SQL 无法正确作答。
+- [Uber QueryGPT 工程博客](https://www.uber.com/blog/query-gpt/)将选表与生成效果分开度量。
+- [Spider 评测仓库](https://github.com/taoyds/test-suite-sql-eval)提供执行语义评测参考。本项目另处理重复行、数值容差和明确排序要求。
