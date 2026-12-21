@@ -18,6 +18,21 @@ required_tables:
 - t_work_order
 - t_employee
 ir_expressibility: EXPRESSIBLE
+expected_ir:
+  metrics:
+  - work_order_count
+  dimensions:
+  - id: employee
+    join_role: WORK_ORDER_CREATOR
+  time_range:
+    type: PREVIOUS_PERIOD
+    unit: MONTH
+  filters:
+  - dimension: channel
+    op: '='
+    values:
+    - 微信
+  limit: 1000
 status: DRAFT
 author: Codex
 notes: 遵循验收集统一口径。

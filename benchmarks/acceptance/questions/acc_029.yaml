@@ -19,6 +19,19 @@ required_tables:
 - t_work_order
 - t_industry
 ir_expressibility: EXPRESSIBLE
+expected_ir:
+  metrics:
+  - work_order_count
+  dimensions:
+  - id: industry
+    join_role: WORK_ORDER_INDUSTRY
+  time_range:
+    type: CALENDAR_TO_DATE
+    unit: MONTH
+  time_offsets:
+  - name: mom
+    unit: MONTH
+    value: -1
 status: DRAFT
 author: Codex
 notes: 遵循验收集统一口径。

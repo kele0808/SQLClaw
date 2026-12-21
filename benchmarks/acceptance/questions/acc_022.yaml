@@ -21,4 +21,4 @@ tags:
 - semantic_trap
 status: DRAFT
 author: Codex
-notes: 每张工单只计一次。
+notes: UNSUPPORTED_OPERATOR。需判断处理记录是否存在并按工单去重，当前语义模型缺少该指标。

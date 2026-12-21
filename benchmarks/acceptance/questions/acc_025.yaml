@@ -18,6 +18,14 @@ required_tables:
 - t_work_order
 - t_customer
 ir_expressibility: EXPRESSIBLE
+expected_ir:
+  metrics:
+  - work_order_completion_rate
+  dimensions:
+  - customer_level
+  time_range:
+    type: CALENDAR_TO_DATE
+    unit: MONTH
 tags:
 - semantic_trap
 oracles:

@@ -27,6 +27,18 @@ required_tables:
 - t_work_order
 - t_customer
 ir_expressibility: EXPRESSIBLE
+expected_ir:
+  metrics:
+  - work_order_count
+  dimensions:
+  - customer
+  time_range:
+    type: CALENDAR_TO_DATE
+    unit: MONTH
+  top_n:
+    n: 1
+    by: work_order_count
+  limit: 1000
 status: DRAFT
 author: Codex
 notes: 遵循验收集统一口径。

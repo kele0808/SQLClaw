@@ -1,0 +1,75 @@
+{
+  "ir_version": 2,
+  "plan_mode": "IR",
+  "intent": "ANALYTICAL_QUERY",
+  "metrics": [
+    "work_order_count",
+    "completed_work_order_count",
+    {
+      "id": "work_order_completion_rate",
+      "type": "RATIO",
+      "numerator": "completed_work_order_count",
+      "denominator": "work_order_count"
+    }
+  ],
+  "dimensions": [
+    {
+      "id": "industry",
+      "join_role": "WORK_ORDER_INDUSTRY"
+    }
+  ],
+  "time_range": {
+    "type": "CALENDAR_TO_DATE",
+    "unit": "YEAR",
+    "time_field": "t_work_order.create_time"
+  },
+  "time_offsets": [
+    {
+      "name": "yoy",
+      "unit": "YEAR",
+      "value": -1,
+      "align": "SAME_PERIOD"
+    }
+  ],
+  "derived": [
+    {
+      "name": "completion_rate_change",
+      "expr": "work_order_completion_rate - work_order_completion_rate@yoy"
+    }
+  ],
+  "window": [],
+  "top_n": {
+    "n": 3,
+    "by": "completion_rate_change",
+    "order": "DESC",
+    "scope": "GLOBAL"
+  },
+  "filters": [],
+  "having": [],
+  "sort": [
+    {
+      "by": "completion_rate_change",
+      "order": "DESC"
+    }
+  ],
+  "limit": 100,
+  "assumptions": [
+    {
+      "type": "DEFAULT_TIME_FIELD",
+      "value": "t_work_order.create_time",
+      "source": "metric:work_order_completion_rate"
+    },
+    {
+      "type": "DEFAULT_JOIN_ROLE",
+      "value": "按工单所属行业统计，而不是客户所属行业",
+      "source": "dimension:industry"
+    },
+    {
+      "type": "METRIC_STATUS",
+      "value": "work_order_completion_rate 为 DRAFT，口径未经业务确认",
+      "source": "semantic_layer"
+    }
+  ],
+  "clarification": null,
+  "fallback": null
+}

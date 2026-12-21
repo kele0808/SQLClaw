@@ -77,9 +77,9 @@ def _evaluate(
     finally:
         reset_trace_id(token)
     scores = {
-        key: pred.ir.get(key) == value
+        ("time" if key == "time_range" else key): pred.ir.get(key) == value
         for key, value in (q.expected_ir or {}).items()
-        if pred.ir is not None and key in {"metrics", "dimensions", "time", "filters"}
+        if pred.ir is not None and key in {"metrics", "dimensions", "time_range", "filters"}
     }
     return EvalResult(
         run_id=run.id,

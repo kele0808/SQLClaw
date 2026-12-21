@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     # Connect/read timeout of the t2s_ro connection only (metadata collection,
     # /readyz). Gateway query and EXPLAIN timeouts are separate (Spec 07).
     business_db_timeout_s: int = 5
+    business_timezone: str = "Asia/Shanghai"
     job_poll_interval_s: float = 1.0
     job_lease_s: int = Field(default=300, gt=0)
     job_heartbeat_s: int = Field(default=60, gt=0)

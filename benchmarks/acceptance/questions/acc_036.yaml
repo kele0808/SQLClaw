@@ -30,6 +30,18 @@ required_tables:
 - t_employee
 - t_department
 ir_expressibility: EXPRESSIBLE
+expected_ir:
+  metrics:
+  - work_order_count
+  dimensions:
+  - id: department
+    join_role: HANDLER_DEPARTMENT
+  time_range:
+    type: CALENDAR_TO_DATE
+    unit: MONTH
+  top_n:
+    n: 1
+    by: work_order_count
 status: DRAFT
 author: Codex
 notes: 遵循验收集统一口径。

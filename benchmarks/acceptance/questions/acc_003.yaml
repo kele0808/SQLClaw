@@ -15,6 +15,12 @@ gold_sql: |
 required_tables:
 - t_work_order
 ir_expressibility: EXPRESSIBLE
+expected_ir:
+  metrics:
+  - completed_work_order_count
+  time_range:
+    type: PREVIOUS_PERIOD
+    unit: MONTH
 tags:
 - semantic_trap
 status: DRAFT

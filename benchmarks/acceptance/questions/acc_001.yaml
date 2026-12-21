@@ -15,6 +15,13 @@ gold_sql: |
 required_tables:
 - t_work_order
 ir_expressibility: EXPRESSIBLE
+expected_ir:
+  metrics:
+  - work_order_count
+  time_range:
+    type: RELATIVE
+    unit: DAY
+    value: 30
 tags:
 - semantic_trap
 oracles:

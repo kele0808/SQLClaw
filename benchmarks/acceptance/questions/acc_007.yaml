@@ -16,6 +16,15 @@ gold_sql: |
 required_tables:
 - t_work_process
 ir_expressibility: EXPRESSIBLE
+expected_ir:
+  metrics:
+  - process_record_count
+  dimensions:
+  - process_action
+  time_range:
+    type: RELATIVE
+    unit: DAY
+    value: 30
 status: DRAFT
 author: Codex
 notes: 遵循验收集统一口径。

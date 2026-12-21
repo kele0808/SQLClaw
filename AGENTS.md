@@ -6,7 +6,7 @@ Guidance for AI coding agents (Cursor, Codex, Claude Code, etc.) working in this
 
 A production-grade Text2SQL Agent: users ask questions in natural language (mostly Chinese); the system understands business semantics, plans a query, generates and validates SQL, executes it safely, and returns traceable results.
 
-**Status: Specs 01 (foundation) and 02 (metadata catalog) implemented.** The API still serves a LangGraph echo route. The PostgreSQL worker supports lease renewal, metadata sync and tenant-scoped value indexing. The catalog includes immutable snapshots, stable identities, comment reviews, release pointers, STALE marks and structural summaries. Further code follows the 6-week MVP plan in `docs/architecture.md` (chapter 23) and the sub-project specs.
+**Status: Specs 01–05 implemented, with Spec 06 in progress.** The API still serves a LangGraph echo route. The PostgreSQL worker supports lease renewal, metadata sync and tenant-scoped value indexing. The catalog includes immutable snapshots, stable identities, comment reviews, release pointers, STALE marks and structural summaries. Evaluation includes draft acceptance fixtures and gold SQL checks. Verified join graphs and semantic definitions assemble candidate releases. Query IR, calendar arithmetic, structured edits and dialect checks are available. Full SQL compilation, the execution gateway and the production agent remain in development. Further code follows the 6-week MVP plan in `docs/architecture.md` (chapter 23) and the sub-project specs.
 
 ## Source of truth
 

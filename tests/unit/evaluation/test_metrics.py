@@ -36,7 +36,14 @@ def test_stage_metrics_and_abstention() -> None:
         "ANSWER", retrieval=RetrievalTrace(question.required_tables[:1], (), ())
     )
     assert stage_fields(question, prediction, False, {})["failure_stage"] == "RETRIEVAL"
-    pred = Prediction("ANSWER", retrieval=RetrievalTrace(question.required_tables, (), ()))
+    missing = Prediction(
+        "ANSWER", retrieval=RetrievalTrace(question.required_tables, ("work_order_count",), ())
+    )
+    assert stage_fields(question, missing, False, {})["failure_stage"] == "RETRIEVAL"
+    pred = Prediction(
+        "ANSWER",
+        retrieval=RetrievalTrace(question.required_tables, ("work_order_count",), ("industry",)),
+    )
     assert (
         stage_fields(question, pred, False, {"dimensions": False})["failure_stage"]
         == "UNDERSTANDING"

@@ -40,7 +40,7 @@ def _references(values: list[Any]) -> set[str]:
             names.update(
                 v
                 for k, v in item.items()
-                if k in {"name", "ref", "metric", "dimension", "numerator", "denominator"}
+                if k in {"id", "name", "ref", "metric", "dimension", "numerator", "denominator"}
                 and isinstance(v, str)
             )
     return names

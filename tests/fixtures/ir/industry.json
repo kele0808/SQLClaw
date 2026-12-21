@@ -1,0 +1,19 @@
+{
+  "intent": "ANALYTICAL_QUERY",
+  "metrics": [
+    "work_order_count",
+    "completed_work_order_count",
+    "avg_process_duration"
+  ],
+  "dimensions": [
+    "industry"
+  ],
+  "time_range": {
+    "type": "RELATIVE",
+    "value": 30,
+    "unit": "DAY"
+  },
+  "filters": [],
+  "sort": [],
+  "limit": 100
+}

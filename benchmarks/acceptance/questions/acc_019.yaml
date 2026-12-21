@@ -20,6 +20,16 @@ required_tables:
 - t_industry
 - t_work_process
 ir_expressibility: EXPRESSIBLE
+expected_ir:
+  metrics:
+  - work_order_count
+  - avg_process_duration
+  dimensions:
+  - id: industry
+    join_role: WORK_ORDER_INDUSTRY
+  time_range:
+    type: CALENDAR_TO_DATE
+    unit: MONTH
 tags:
 - semantic_trap
 status: DRAFT
