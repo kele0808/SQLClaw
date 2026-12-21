@@ -50,7 +50,7 @@ CHECK 和 EXECUTE 都在独立系统库事务记录审计，审计提交失败�
 
 成本连接或执行连接失败都由 Gateway 分类并审计。TIMEOUT 在成本检查阶段记录为 COST，普通读取超时记录为 EXECUTION。权限拒绝和成本超限不能通过重试换账号绕过。
 
-取消线程捕获本次独占连接的 CONNECTION_ID，以同一个账号新开连接发送 KILL QUERY。`done` 事件避免已经完成的工作再取消，`timer.join()` 保证取消回调结束后才可能归还原连接。超时连接被 invalidate，下次借用必须建立或获取另一条有效连接。单元用例验证取消与失效调用顺序，真实长查询是否从 PROCESSLIST 消失仍需数据库层单独验收。
+取消线程捕获本次独占连接的 CONNECTION_ID，以同一个账号新开连接发送 KILL QUERY。`done` 事件避免已经完成的工作再取消，`timer.join()` 保证取消回调结束后才可能归还原连接。超时连接被 invalidate，下次借用必须建立或获取另一条有效连接。单元用例主动触发成功请求之后的迟到回调，并用 join 事件验证取消仍在进行时连接没有归还。两版数据库用一秒预算取消内部 SLEEP(5)，断言四秒内结束、原连接失效、PROCESSLIST 中无该连接的活动查询，随后新连接可执行 SELECT 1。该测试使用已知内部语句，用户 SQL 的 SLEEP 仍由 AST 规则拒绝。
 
 ## 本地验证与排查
 
@@ -68,4 +68,9 @@ uv run pytest -m integration -q tests/integration/evaluation/test_runner.py
 
 当成本检查返回 TENANT_NOT_CONFIGURED，核对成本 URL 是否配置、租户映射是否存在、两者是否同实例且不同账号。DB_PERMISSION_DENIED 需要 DBA 核对底层只读表和视图权限。VERSION_UNSUPPORTED 需要同步连接与 release 的实际版本。COST_EXCEEDED 由用户缩小查询范围，不能在请求内自动放宽阈值。
 
-计划的未完成验收见 `docs/plans/07-gateway.md`。共享数据源跨进程并发、真实超时取消和业务审核分别需要自己的证据。
+计划的未完成验收见 `docs/plans/07-gateway.md`。共享数据源跨进程并发、独立成本账号慢 EXPLAIN 的数据库级取消观测和业务审核分别需要自己的证据。
+
+
+## HTTP 依赖验收
+
+`tests/integration/security/test_http_auth.py` 用测试路由调用生产 `get_principal`、`require_role` 和错误处理器，Key 通过真实 PostgreSQL 事务创建。测试依次覆盖缺失或错误 Bearer、格式正确但不存在的 Key、analyst 的管理访问拒绝、admin 成功访问，以及禁用 Key 后的下一次请求立即拒绝。测试路由不构成产品 API，Spec 09 负责实际业务路由的依赖接入。
