@@ -55,6 +55,7 @@ FROM (
       `t2`.`department_name`
   ) AS b2
     ON b1.`department_key` <=> b2.`department_key`
+    AND b1.`department` <=> b2.`department`
 ) AS o
 ORDER BY
   o.`department_key` IS NULL,

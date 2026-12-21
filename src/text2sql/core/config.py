@@ -22,11 +22,19 @@ class Settings(BaseSettings):
     business_db_url: SecretStr
     seed_mysql57_admin_url: SecretStr | None = None
     seed_mysql80_admin_url: SecretStr | None = None
+    tenant_db_urls: dict[str, SecretStr] = Field(default_factory=dict)
+    query_timeout_s: int = Field(default=10, gt=0)
+    explain_timeout_s: int = Field(default=3, gt=0)
+    datasource_max_concurrency: int = Field(default=4, gt=0)
     eval_tenant_db_urls: dict[str, SecretStr] = Field(default_factory=dict)
     # Connect/read timeout of the t2s_ro connection only (metadata collection,
     # /readyz). Gateway query and EXPLAIN timeouts are separate (Spec 07).
     business_db_timeout_s: int = 5
     business_timezone: str = "Asia/Shanghai"
+    max_rows: int = Field(default=1000, gt=0)
+    max_sql_length: int = Field(default=20000, gt=0)
+    max_join_tables: int = Field(default=10, gt=0)
+    max_subquery_depth: int = Field(default=5, ge=0)
     cost_full_scan_rows: int = Field(default=1_000_000, gt=0)
     cost_max_rows_product: int = Field(default=100_000_000, gt=0)
     job_poll_interval_s: float = 1.0

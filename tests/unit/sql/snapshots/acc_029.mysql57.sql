@@ -66,7 +66,7 @@ FROM (
       `t1`.`id`,
       `t1`.`industry_name`
   ) AS b1
-    ON s.`industry_key` <=> b1.`industry_key`
+    ON s.`industry_key` <=> b1.`industry_key` AND s.`industry` <=> b1.`industry`
   LEFT JOIN (
     SELECT
       `t1`.`id` AS `industry_key`,
@@ -83,7 +83,7 @@ FROM (
       `t1`.`id`,
       `t1`.`industry_name`
   ) AS b2
-    ON s.`industry_key` <=> b2.`industry_key`
+    ON s.`industry_key` <=> b2.`industry_key` AND s.`industry` <=> b2.`industry`
 ) AS o
 ORDER BY
   o.`industry_key` IS NULL,

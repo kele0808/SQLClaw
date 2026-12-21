@@ -2,6 +2,7 @@ import json
 from collections.abc import Mapping
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -129,3 +130,60 @@ def test_gold_roundtrip_and_changed_fingerprint(
     with session_scope() as session:
         bundle = load_bundle(session, candidate)
     verify_windows_and_nested(bundle, target)
+
+    from text2sql.execution.errors import GatewayError
+    from text2sql.execution.gateway import Gateway
+    from text2sql.metadata.stale import StaleSet
+    from text2sql.security.principals import Principal
+    from text2sql.sql.validator.pipeline import ExecutionRequest
+
+    settings.tenant_db_urls = dict(settings.eval_tenant_db_urls)
+    gateway = Gateway(settings)
+    try:
+        request = ExecutionRequest(
+            "SELECT id FROM t_work_order ORDER BY id",
+            Principal(1, "fixture", 1001, "analyst"),
+            bundle,
+            StaleSet(frozenset()),
+            "IR",
+            "gateway-fixture",
+            2,
+        )
+        # MySQL requires underlying-table privileges for view EXPLAIN. Keep
+        # the real database rejection visible until G3's design is resolved.
+        with pytest.raises(GatewayError, match="DB_PERMISSION_DENIED"):
+            gateway.check(request)
+
+        from text2sql.execution.explain import ExplainSummary
+
+        real_run = gateway.pools.run
+
+        def without_explain(conn: Any, tenant: int, timeout: int, work: Any) -> Any:
+            if timeout == settings.explain_timeout_s:
+                return ExplainSummary((), 0, False, False)
+            return real_run(conn, tenant, timeout, work)
+
+        stub = patch.object(gateway.pools, "run", side_effect=without_explain)
+        stub.start()
+        executed = gateway.execute(request)
+        assert executed.row_count == 2 and executed.truncated and executed.audit_id > 0
+        sensitive = ExecutionRequest(
+            "SELECT phone FROM t_employee",
+            Principal(1, "fixture", 1001, "pii_viewer"),
+            bundle,
+            StaleSet(frozenset()),
+            "IR",
+            "gateway-masking",
+            2,
+        )
+        masked = gateway.execute(sensitive)
+        assert masked.columns[0].masked
+        assert all("*" in row[0] for row in masked.rows)
+        from dataclasses import replace
+
+        with pytest.raises(GatewayError, match="PERMISSION_DENIED"):
+            gateway.execute(replace(sensitive, principal=request.principal))
+    finally:
+        if "stub" in locals():
+            stub.stop()
+        gateway.close()

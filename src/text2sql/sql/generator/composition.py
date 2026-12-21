@@ -9,7 +9,7 @@ from text2sql.sql.generator.blocks import dimension_names, ident
 def compose(plan: LogicalPlan, sql: tuple[str, ...]) -> str:
     dims = plan.blocks[0].dimensions
     names = [ident(n) for d in dims for n in dimension_names(d)]
-    keys = [ident(dimension_names(d)[0]) for d in dims]
+    keys = names
     projected: list[str] = []
     joined = []
     if len(sql) == 1:

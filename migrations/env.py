@@ -4,6 +4,8 @@ from sqlalchemy import create_engine, pool
 import text2sql.evaluation.models  # noqa: F401
 import text2sql.graph.records  # noqa: F401
 import text2sql.metadata.catalog.models  # noqa: F401  (registers Spec 02 tables on Base.metadata)
+import text2sql.security.audit  # noqa: F401
+import text2sql.security.records  # noqa: F401
 import text2sql.semantic.records  # noqa: F401
 from text2sql.core.config import get_settings
 from text2sql.db.models import Base

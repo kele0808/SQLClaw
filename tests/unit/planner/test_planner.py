@@ -121,6 +121,11 @@ def test_sql_snapshot(
         parse_query(sql, version, AstLimits()), ctx.bundle.snapshot, ctx.stale
     )
     assert objects.tables == outcome.query.tables
+    from text2sql.sql.validator.fanout import validate_fanout
+    from text2sql.sql.validator.joins import validate_joins
+
+    evidence = validate_joins(objects.query, ctx.bundle.join_graph)
+    validate_fanout(objects.query, evidence, ctx.bundle.snapshot)
 
 
 def test_resolve_projected_objects_and_live_stale_marks(ctx: CompileContext) -> None:
@@ -166,3 +171,104 @@ def test_mysql_diagnostics_only_include_known_identifiers(ctx: CompileContext) -
             sanitize_db_error(errno, "Incorrect value: 'id' and 'customer phone'", snap)
             == f"{errno} TYPE_ERROR"
         )
+
+
+def test_verified_join_and_preaggregation(ctx: CompileContext) -> None:
+    from text2sql.execution.errors import GatewayError
+    from text2sql.sql.validator.ast_rules import AstLimits, parse_query
+    from text2sql.sql.validator.joins import JoinEvidence, validate_joins
+    from text2sql.sql.validator.objects import resolve_objects
+
+    def check(sql: str) -> tuple[JoinEvidence, ...]:
+        tree = parse_query(sql, ctx.bundle.db_version, AstLimits())
+        objects = resolve_objects(tree, ctx.bundle.snapshot, ctx.stale)
+        return validate_joins(objects.query, ctx.bundle.join_graph)
+
+    evidence = check("SELECT w.id FROM t_work_order w JOIN t_work_process p ON p.work_id=w.id")
+    assert evidence[0].step and evidence[0].step.fans_out
+    evidence = check(
+        "SELECT w.id FROM t_work_order w LEFT JOIN "
+        "(SELECT work_id,SUM(duration) total FROM t_work_process GROUP BY work_id) p "
+        "ON p.work_id=w.id"
+    )
+    assert evidence[0].aligned
+    with pytest.raises(GatewayError, match="EDGE_NOT_VERIFIED"):
+        check("SELECT w.id FROM t_work_order w JOIN t_employee e ON e.id=w.id")
+
+
+@pytest.mark.parametrize(
+    ("aggregate", "allowed"),
+    [
+        ("COUNT(w.id)", False),
+        ("COUNT(DISTINCT w.id)", True),
+        ("SUM(p.duration)", True),
+        ("AVG(w.priority)", False),
+        ("MAX(w.priority)", True),
+    ],
+)
+def test_fanout_aggregate_grain(ctx: CompileContext, aggregate: str, allowed: bool) -> None:
+    from text2sql.execution.errors import GatewayError
+    from text2sql.sql.validator.ast_rules import AstLimits, parse_query
+    from text2sql.sql.validator.fanout import validate_fanout
+    from text2sql.sql.validator.joins import validate_joins
+    from text2sql.sql.validator.objects import resolve_objects
+
+    sql = f"SELECT {aggregate} FROM t_work_order w JOIN t_work_process p ON p.work_id=w.id"  # noqa: S608 - test fixture aggregate
+    query = resolve_objects(
+        parse_query(sql, ctx.bundle.db_version, AstLimits()), ctx.bundle.snapshot, ctx.stale
+    ).query
+    evidence = validate_joins(query, ctx.bundle.join_graph)
+    if allowed:
+        validate_fanout(query, evidence, ctx.bundle.snapshot)
+    else:
+        with pytest.raises(GatewayError, match="FANOUT_UNSAFE"):
+            validate_fanout(query, evidence, ctx.bundle.snapshot)
+
+
+@pytest.mark.parametrize(
+    ("sql", "allowed"),
+    [
+        ("SELECT phone FROM t_employee", True),
+        ("SELECT COUNT(DISTINCT phone) FROM t_employee", True),
+        ("SELECT phone FROM t_employee GROUP BY phone", True),
+        ("SELECT phone FROM t_employee ORDER BY phone", False),
+        ('SELECT COUNT(*) FROM t_employee WHERE phone LIKE "138%"', False),
+        ("SELECT MAX(phone) FROM t_employee", False),
+    ],
+)
+def test_pii_viewer_constraints(ctx: CompileContext, sql: str, allowed: bool) -> None:
+    from text2sql.execution.errors import GatewayError
+    from text2sql.sql.validator.ast_rules import AstLimits, parse_query
+    from text2sql.sql.validator.objects import resolve_objects
+    from text2sql.sql.validator.permissions import validate_permissions
+
+    query = resolve_objects(
+        parse_query(sql, ctx.bundle.db_version, AstLimits()), ctx.bundle.snapshot, ctx.stale
+    ).query
+    if allowed:
+        masks = validate_permissions(query, ctx.bundle.semantic, "pii_viewer")
+        assert bool(masks) == ("COUNT" not in sql)
+    else:
+        with pytest.raises(GatewayError, match="PERMISSION_DENIED"):
+            validate_permissions(query, ctx.bundle.semantic, "pii_viewer")
+    with pytest.raises(GatewayError, match="PERMISSION_DENIED"):
+        validate_permissions(query, ctx.bundle.semantic, "analyst")
+
+
+def test_policy_pipeline_masks_and_bounds(ctx: CompileContext) -> None:
+    from text2sql.core.config import get_settings
+    from text2sql.security.principals import Principal
+    from text2sql.sql.validator.pipeline import ExecutionRequest, validate_sql
+
+    req = ExecutionRequest(
+        "SELECT phone FROM t_employee",
+        Principal(1, "test", 1001, "pii_viewer"),
+        ctx.bundle,
+        ctx.stale,
+        "IR",
+        "fixture",
+        10,
+    )
+    result = validate_sql(req, get_settings())
+    assert result.pii_projections == {0: ("t_employee.phone", "PHONE")}
+    assert result.sql.endswith("LIMIT 11")
