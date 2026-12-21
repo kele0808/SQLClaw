@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     business_db_url: SecretStr
     seed_mysql57_admin_url: SecretStr | None = None
     seed_mysql80_admin_url: SecretStr | None = None
+    explain_db_url: SecretStr | None = None
     tenant_db_urls: dict[str, SecretStr] = Field(default_factory=dict)
     query_timeout_s: int = Field(default=10, gt=0)
     explain_timeout_s: int = Field(default=3, gt=0)

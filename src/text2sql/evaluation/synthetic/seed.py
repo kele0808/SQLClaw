@@ -41,6 +41,17 @@ def _views(conn: Connection, admin: URL, tenant: int) -> None:
         {"name": url.username, "password": url.password},
     )
     conn.execute(text(f"GRANT SELECT ON `{schema}`.* TO :name@'%'"), {"name": url.username})
+    # MySQL EXPLAIN on a DEFINER view needs privileges on underlying objects.
+    # Only the internal cost account receives these grants; tenant accounts
+    # above retain SELECT on their own view schema for ordinary execution.
+    conn.execute(
+        text(
+            "CREATE USER IF NOT EXISTS 't2s_explain'@'%' "
+            "IDENTIFIED WITH mysql_native_password BY 't2s_explain_local_only'"
+        )
+    )
+    conn.execute(text("GRANT SELECT ON t2s_business.* TO 't2s_explain'@'%'"))
+    conn.execute(text(f"GRANT SELECT, SHOW VIEW ON `{schema}`.* TO 't2s_explain'@'%'"))
 
 
 def _check_target(conn: Connection, target: str) -> None:

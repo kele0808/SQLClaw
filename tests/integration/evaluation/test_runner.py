@@ -2,7 +2,6 @@ import json
 from collections.abc import Mapping
 from contextlib import ExitStack
 from pathlib import Path
-from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -138,6 +137,13 @@ def test_gold_roundtrip_and_changed_fingerprint(
     from text2sql.sql.validator.pipeline import ExecutionRequest
 
     settings.tenant_db_urls = dict(settings.eval_tenant_db_urls)
+    settings.explain_db_url = SecretStr(
+        admin.set(
+            username="t2s_explain",
+            password="t2s_explain_local_only",  # noqa: S106 - local synthetic account
+            database="t2s_business",  # noqa: S106 - synthetic local account
+        ).render_as_string(hide_password=False)
+    )
     gateway = Gateway(settings)
     try:
         request = ExecutionRequest(
@@ -149,22 +155,8 @@ def test_gold_roundtrip_and_changed_fingerprint(
             "gateway-fixture",
             2,
         )
-        # MySQL requires underlying-table privileges for view EXPLAIN. Keep
-        # the real database rejection visible until G3's design is resolved.
-        with pytest.raises(GatewayError, match="DB_PERMISSION_DENIED"):
-            gateway.check(request)
-
-        from text2sql.execution.explain import ExplainSummary
-
-        real_run = gateway.pools.run
-
-        def without_explain(conn: Any, tenant: int, timeout: int, work: Any) -> Any:
-            if timeout == settings.explain_timeout_s:
-                return ExplainSummary((), 0, False, False)
-            return real_run(conn, tenant, timeout, work)
-
-        stub = patch.object(gateway.pools, "run", side_effect=without_explain)
-        stub.start()
+        checked = gateway.check(request)
+        assert checked.explain.max_rows_product > 0
         executed = gateway.execute(request)
         assert executed.row_count == 2 and executed.truncated and executed.audit_id > 0
         sensitive = ExecutionRequest(
@@ -183,7 +175,41 @@ def test_gold_roundtrip_and_changed_fingerprint(
 
         with pytest.raises(GatewayError, match="PERMISSION_DENIED"):
             gateway.execute(replace(sensitive, principal=request.principal))
+        # Cost failures and missing audit storage must never release rows.
+        with patch.object(
+            gateway.cost, "explain", side_effect=GatewayError("TIMEOUT", "COST", "timeout")
+        ):
+            with pytest.raises(GatewayError) as timeout:
+                gateway.execute(request)
+            assert timeout.value.category == "TIMEOUT" and timeout.value.stage == "COST"
+        from text2sql.execution.explain import ExplainSummary
+
+        with (
+            patch.object(
+                gateway.cost,
+                "explain",
+                return_value=ExplainSummary((("fixture", 10**9),), 1, False, False),
+            ),
+            pytest.raises(GatewayError, match="COST_EXCEEDED"),
+        ):
+            gateway.execute(request)
+        from text2sql.core.errors import AppError
+
+        with (
+            patch(
+                "text2sql.execution.gateway.record_audit",
+                side_effect=AppError("INTERNAL_ERROR", "audit", 500),
+            ),
+            pytest.raises(AppError, match="audit"),
+        ):
+            gateway.execute(request)
+        from text2sql.security.audit import QueryAudit
+
+        with session_scope() as session:
+            audited = session.scalars(
+                select(QueryAudit).where(QueryAudit.query_id == request.query_id)
+            ).all()
+        assert {row.error_category for row in audited} >= {None, "TIMEOUT", "COST_EXCEEDED"}
+        assert {row.action for row in audited} == {"CHECK", "EXECUTE"}
     finally:
-        if "stub" in locals():
-            stub.stop()
         gateway.close()

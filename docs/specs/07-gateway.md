@@ -234,6 +234,11 @@ def validate_sql(req: ExecutionRequest, settings: Settings) -> ValidatedSql: ...
 
 ### 4.7 G3 成本检查（架构 10.4 修订）
 
+2026-12-21 用户确认修订。保留租户视图隔离，使用独立内部成本账号执行 EXPLAIN FORMAT=JSON。新增 `explain_db_url`（`T2S_EXPLAIN_DB_URL`，可选 SecretStr，未配置拒绝成本检查）。账号具有底层只读表 SELECT 和租户视图 SELECT、SHOW VIEW 权限，仅网关成本通道持有。SQL 完整校验通过后，按 SQLGlot 作用域只对实际基表引用添加当前租户视图库限定，CTE 名称和派生表别名保持作用域语义。目标租户库取自 `tenant_db_urls`，成本连接与执行连接必须位于相同实例，使用不同账号。
+
+成本通道只提供固定 EXPLAIN 操作，返回 ExplainSummary。取消通过成本账号的新连接执行 KILL QUERY。普通查询使用原租户账号。成本连接不得回退到业务采集账号、租户执行账号或管理员账号。账号权限属于受信任网关内部边界，生产配置使用只读副本。缺配置、实例不一致、版本不一致、超时或 EXPLAIN 拒绝都终止执行并审计。
+
+
 ```python
 @dataclass(frozen=True)
 class ExplainSummary:
@@ -247,7 +252,7 @@ def check_cost(summary: ExplainSummary, settings: Settings) -> list[str]: ...   
 ```
 
 - 网关自行拼接 `EXPLAIN FORMAT=JSON <已校验 SQL>` 执行（5.7 与 8.0 都支持），从不执行 `EXPLAIN ANALYZE`。
-- EXPLAIN 走与正式执行相同的租户连接和取消机制（4.8），超时为 `explain_timeout_s`；超时类别为 `TIMEOUT`，阶段 `COST`。原因：5.7 在生成计划时可能物化派生表，EXPLAIN 本身也可能很慢。
+- EXPLAIN 使用独立成本连接及相同的定时取消机制（4.8），超时为 `explain_timeout_s`；超时类别为 `TIMEOUT`，阶段 `COST`。原因：5.7 在生成计划时可能物化派生表，EXPLAIN 本身也可能很慢。
 - 拒绝条件：任一 `access_type = ALL` 的表预计扫描行数 > `cost_full_scan_rows`；或 `max_rows_product` > `cost_max_rows_product`。`filesort` / 临时表只告警。超限时不自动放宽，返回"请缩小范围"（架构 10.4 修订）。
 
 ### 4.8 G4 执行

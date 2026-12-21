@@ -272,3 +272,52 @@ def test_policy_pipeline_masks_and_bounds(ctx: CompileContext) -> None:
     result = validate_sql(req, get_settings())
     assert result.pii_projections == {0: ("t_employee.phone", "PHONE")}
     assert result.sql.endswith("LIMIT 11")
+
+
+def test_cost_binds_only_base_sources(ctx: CompileContext) -> None:
+    from text2sql.core.config import get_settings
+    from text2sql.execution.cost_checker import tenant_plan_sql
+    from text2sql.security.principals import Principal
+    from text2sql.sql.validator.pipeline import ExecutionRequest, validate_sql
+
+    req = ExecutionRequest(
+        "WITH w AS (SELECT id FROM t_work_order) SELECT id FROM w",
+        Principal(1, "fixture", 1001, "analyst"),
+        ctx.bundle,
+        ctx.stale,
+        "IR",
+        "fixture",
+        10,
+    )
+    validated = validate_sql(req, get_settings())
+    sql = tenant_plan_sql(validated, req, "t2s_t1001")
+    assert sql.startswith("EXPLAIN FORMAT=JSON ")
+    from sqlglot import exp, parse_one
+
+    tree = parse_one(sql.removeprefix("EXPLAIN FORMAT=JSON "), read="mysql")
+    assert {(t.name, t.db) for t in tree.find_all(exp.Table)} == {
+        ("t_work_order", "t2s_t1001"),
+        ("w", ""),
+    }
+
+
+def test_cost_connection_configuration_fails_closed(ctx: CompileContext) -> None:
+    from pydantic import SecretStr
+
+    from text2sql.core.config import get_settings
+    from text2sql.execution.cost_checker import CostChecker
+    from text2sql.execution.errors import GatewayError
+
+    settings = get_settings().model_copy(deep=True)
+    settings.tenant_db_urls = {
+        "1001": SecretStr("mysql+pymysql://t2s_t1001:local@localhost:3306/t2s_t1001")
+    }
+    for url in (
+        None,
+        "mysql+pymysql://cost:local@otherhost:3306/t2s_business",
+        "mysql+pymysql://t2s_t1001:local@localhost:3306/t2s_business",
+    ):
+        settings.explain_db_url = SecretStr(url) if url else None
+        checker = CostChecker(settings)
+        with pytest.raises(GatewayError, match="TENANT_NOT_CONFIGURED"):
+            checker._pool(1001)

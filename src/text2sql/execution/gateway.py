@@ -9,8 +9,9 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from text2sql.core.config import Settings
 from text2sql.execution.connection_pool import TenantPools
+from text2sql.execution.cost_checker import CostChecker
 from text2sql.execution.errors import GatewayError, classify_db_error, sanitize_db_error
-from text2sql.execution.explain import ExplainSummary, check_cost, parse_explain
+from text2sql.execution.explain import ExplainSummary, check_cost
 from text2sql.execution.result_masking import mask_rows
 from text2sql.security.audit import record_audit
 from text2sql.sql.validator.pipeline import ExecutionRequest, ValidatedSql, validate_sql
@@ -47,9 +48,17 @@ _slots_lock = Lock()
 
 
 class Gateway:
+    """Coordinate the policy, cost, execution and durable-audit boundaries.
+
+    The public check result is advisory. execute always starts validation again
+    because a caller's earlier check cannot authorize a later execution. Raw
+    database rows stay local until masking and audit commit both succeed.
+    """
+
     def __init__(self, settings: Settings):
         self.settings = settings
         self.pools = TenantPools(settings)
+        self.cost = CostChecker(settings)
         with _slots_lock:
             self.slots = _slots.setdefault(
                 settings.datasource_id, BoundedSemaphore(settings.datasource_max_concurrency)
@@ -57,6 +66,7 @@ class Gateway:
 
     def close(self) -> None:
         self.pools.close()
+        self.cost.close()
 
     def check(self, req: ExecutionRequest) -> CheckResult:
         result = self._run(req, "CHECK")
@@ -83,6 +93,8 @@ class Gateway:
         error = None
         acquired = False
         try:
+            # A process serves one configured data source. The request cannot
+            # redirect the trusted cost account by supplying another bundle.
             if req.bundle.datasource_id != self.settings.datasource_id:
                 raise GatewayError("PERMISSION_DENIED", "PERMISSION", "数据源不匹配")
             checked = validate_sql(req, self.settings)
@@ -96,16 +108,10 @@ class Gateway:
                 ):
                     raise GatewayError("VERSION_UNSUPPORTED", "AST", "连接版本与元数据不一致")
 
-                def explain() -> ExplainSummary:
-                    with conn.exec_driver_sql(
-                        "EXPLAIN FORMAT=JSON " + checked.sql,
-                        execution_options={"no_parameters": True},
-                    ) as result:
-                        return parse_explain(str(result.scalar_one()))
-
-                summary = self.pools.run(
-                    conn, req.principal.tenant_id, self.settings.explain_timeout_s, explain
-                )
+                # CostChecker uses its own account and fully bound tenant
+                # views. This checked tenant connection is retained exclusively
+                # for the eventual ordinary SELECT after cost acceptance.
+                summary = self.cost.explain(checked, req)
                 warnings = tuple(check_cost(summary, self.settings))
                 if action == "EXECUTE":
                     stage = "EXECUTION"
@@ -147,6 +153,9 @@ class Gateway:
             if acquired:
                 self.slots.release()
         elapsed = round((time.monotonic() - started) * 1000)
+        # Commit audit before releasing any successful result to the caller.
+        # This independent system-DB transaction also records rejected requests
+        # after the MySQL connection has been closed or invalidated.
         audit = record_audit(
             req,
             action=action,
