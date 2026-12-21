@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     # /readyz). Gateway query and EXPLAIN timeouts are separate (Spec 07).
     business_db_timeout_s: int = 5
     business_timezone: str = "Asia/Shanghai"
+    cost_full_scan_rows: int = Field(default=1_000_000, gt=0)
+    cost_max_rows_product: int = Field(default=100_000_000, gt=0)
     job_poll_interval_s: float = 1.0
     job_lease_s: int = Field(default=300, gt=0)
     job_heartbeat_s: int = Field(default=60, gt=0)
