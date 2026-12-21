@@ -1,5 +1,7 @@
 """Align grouped results before computing cross-block metrics."""
 
+from dataclasses import replace
+
 from text2sql.planner.logical_plan import LogicalPlan
 from text2sql.sql.generator.blocks import dimension_names, ident
 
@@ -13,6 +15,18 @@ def compose(plan: LogicalPlan, sql: tuple[str, ...]) -> str:
     if len(sql) == 1:
         source = f"({sql[0]}) AS b1"
         projected.extend(f"b1.{name}" for name in names)
+    elif names and all(
+        replace(b, block_id="", pre_aggregate=None, measures=())
+        == replace(plan.blocks[0], block_id="", pre_aggregate=None, measures=())
+        for b in plan.blocks
+    ):
+        # A left-joined pre-aggregation cannot change the set of dimension
+        # groups. Reuse the first block as spine instead of scanning it twice.
+        source = f"({sql[0]}) AS b1"
+        projected.extend(f"b1.{name}" for name in names)
+        for block, text in zip(plan.blocks[1:], sql[1:], strict=True):
+            on = " AND ".join(f"b1.{key} <=> {block.block_id}.{key}" for key in keys)
+            joined.append(f"LEFT JOIN ({text}) AS {block.block_id} ON {on}")
     elif names:
         fields = ", ".join(names)
         union = " UNION ".join(

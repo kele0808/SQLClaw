@@ -63,8 +63,6 @@ def rank(source: str, plan: LogicalPlan, ctx: CompileContext) -> str:
         )
         source = f"SELECT r.*, {projections} FROM ({source}) AS r"  # noqa: S608
     if top := plan.top_n:
-        key = next(c.name for c in plan.output_columns if c.ref == top.by or c.name == top.by)
-        source = f"SELECT n.* FROM ({source}) AS n WHERE n.{ident(key)} IS NOT NULL"  # noqa: S608
         window = WindowSpec(
             name="_t2s_rank",
             func="RANK",
@@ -73,5 +71,4 @@ def rank(source: str, plan: LogicalPlan, ctx: CompileContext) -> str:
         )
         ranking = _window(window, source, plan, ctx)
         source = f"SELECT r.*, {ranking} AS `_t2s_rank` FROM ({source}) AS r"  # noqa: S608
-        source = f"SELECT k.* FROM ({source}) AS k WHERE k.`_t2s_rank` <= {top.n}"  # noqa: S608
     return source

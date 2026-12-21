@@ -66,6 +66,10 @@ def _render(plan: LogicalPlan, ctx: CompileContext) -> str:
     result = rank(result, plan, ctx)
     projected = ", ".join(f"o.{ident(c.name)}" for c in plan.output_columns)
     result = f"SELECT {projected} FROM ({result}) AS o"  # noqa: S608
+    if top := plan.top_n:
+        # NULLs sort last in both implementations, so they cannot change
+        # the rank of any non-NULL row. Filter rank and NULL in one layer.
+        result += f" WHERE o.{ident(refs[top.by])} IS NOT NULL AND o.`_t2s_rank` <= {top.n}"
     ordered = [(refs[s.by], s.order) for s in plan.sort]
     seen = {name for name, _ in ordered}
     keys = {c.ref for c in plan.output_columns if c.kind == "DIMENSION_KEY"}

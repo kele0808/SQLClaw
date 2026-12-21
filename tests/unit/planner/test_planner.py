@@ -114,3 +114,55 @@ def test_sql_snapshot(
         snapshot.parent.mkdir(parents=True, exist_ok=True)
         snapshot.write_text(sql)
     assert snapshot.read_text() == sql
+    from text2sql.sql.validator.ast_rules import AstLimits, parse_query
+    from text2sql.sql.validator.objects import resolve_objects
+
+    objects = resolve_objects(
+        parse_query(sql, version, AstLimits()), ctx.bundle.snapshot, ctx.stale
+    )
+    assert objects.tables == outcome.query.tables
+
+
+def test_resolve_projected_objects_and_live_stale_marks(ctx: CompileContext) -> None:
+    from text2sql.execution.errors import GatewayError
+    from text2sql.sql.validator.ast_rules import AstLimits, parse_query
+    from text2sql.sql.validator.objects import resolve_objects
+
+    tree = parse_query(
+        "WITH w AS (SELECT ID FROM t_work_order) SELECT w.id FROM w",
+        ctx.bundle.db_version,
+        AstLimits(),
+    )
+    result = resolve_objects(tree, ctx.bundle.snapshot, ctx.stale)
+    assert result.tables == {"t_work_order"}
+    assert result.columns == {"t_work_order.id"}
+    with pytest.raises(GatewayError, match="STALE_OBJECT"):
+        resolve_objects(
+            tree, ctx.bundle.snapshot, StaleSet(frozenset({("COLUMN", "t_work_order.id")}))
+        )
+    unknown = parse_query("SELECT missing FROM t_work_order", ctx.bundle.db_version, AstLimits())
+    with pytest.raises(GatewayError, match="UNKNOWN_COLUMN"):
+        resolve_objects(unknown, ctx.bundle.snapshot, ctx.stale)
+    unknown = parse_query("SELECT id FROM missing", ctx.bundle.db_version, AstLimits())
+    with pytest.raises(GatewayError, match="UNKNOWN_TABLE"):
+        resolve_objects(unknown, ctx.bundle.snapshot, ctx.stale)
+
+
+def test_mysql_diagnostics_only_include_known_identifiers(ctx: CompileContext) -> None:
+    from text2sql.execution.errors import classify_db_error, sanitize_db_error
+
+    snap = ctx.bundle.snapshot
+    assert classify_db_error(3024) == "TIMEOUT"
+    assert (
+        sanitize_db_error(1054, "Unknown column 'w.id' in 'field list'", snap)
+        == "1054 DB_UNKNOWN_COLUMN id"
+    )
+    assert (
+        sanitize_db_error(1054, "Unknown column 'private_value' in 'field list'", snap)
+        == "1054 DB_UNKNOWN_COLUMN"
+    )
+    for errno in (1292, 1366):
+        assert (
+            sanitize_db_error(errno, "Incorrect value: 'id' and 'customer phone'", snap)
+            == f"{errno} TYPE_ERROR"
+        )
