@@ -1,6 +1,6 @@
 # 文档、注释与独立成本通道收尾 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal** 将 Spec 03–07 的简略计划恢复为可执行工程文档，解释权限与并发边界，并验证用户已批准的独立 EXPLAIN 通道。
 
@@ -74,11 +74,11 @@
 - Consumes `explain_db_url: SecretStr | None`、租户 URL 和上一步的完整校验结果。
 - Produces 真实双版本 EXPLAIN 与普通租户 SELECT 的分离证据、成本失败的审计记录。
 
-- [ ] Step 1 运行 `uv run pytest -q tests/unit/planner/test_planner.py tests/unit/sql/test_cancellation.py`。预期全部 PASS，覆盖 CTE 不被库名限定、异实例和相同账号拒绝、取消完成后连接失效。
-- [ ] Step 2 运行 `set -a && source .env && set +a && uv run pytest -m integration -q tests/integration/evaluation/test_runner.py`。预期 mysql57 与 mysql80 都 PASS，正常路径使用真实成本连接。
-- [ ] Step 3 核对故障注入只用于 TIMEOUT、COST_EXCEEDED 和审计写入失败。预期不返回业务行。
-- [ ] Step 4 运行 `uv run pytest -q`、完整集成测试、`uv build --wheel`。记录本次实际计数和日志路径，不能沿用前一轮计数。
-- [ ] Step 5 提交已验证的成本通道改动，提交说明 `feat(execution): isolate tenant-bound EXPLAIN checks from business reads`。
+- [x] Step 1 运行 `uv run pytest -q tests/unit/planner/test_planner.py tests/unit/sql/test_cancellation.py`。预期全部 PASS，覆盖 CTE 不被库名限定、异实例和相同账号拒绝、取消完成后连接失效。
+- [x] Step 2 运行 `set -a && source .env && set +a && uv run pytest -m integration -q tests/integration/evaluation/test_runner.py`。预期 mysql57 与 mysql80 都 PASS，正常路径使用真实成本连接。
+- [x] Step 3 核对故障注入只用于 TIMEOUT、COST_EXCEEDED 和审计写入失败。预期不返回业务行。
+- [x] Step 4 运行 `uv run pytest -q`、完整集成测试、`uv build --wheel`。记录本次实际计数和日志路径，不能沿用前一轮计数。
+- [x] Step 5 提交已验证的成本通道改动，提交说明 `feat(execution): isolate tenant-bound EXPLAIN checks from business reads`。
 
 ### Task 4 最终审阅与进度同步
 
@@ -90,11 +90,23 @@
 - Consumes Task 1–3 的提交、测试日志和 ledger 决策。
 - Produces 经过核对的完成情况、剩余项和验证证据。
 
-- [ ] Step 1 对照五条 Review Focus 自审计划，修复遗漏接口和失实进度。
-- [ ] Step 2 对行为问题先写复现测试，观察预期失败，再最小修复并重跑全套。
-- [ ] Step 3 核对文档链接和命令、确认无凭据与业务数据进入提交。
-- [ ] Step 4 执行 `git diff --check`，确认测试 exit 0、构建成功，再提交和推送本分支。
+- [x] Step 1 对照五条 Review Focus 自审计划，修复遗漏接口和失实进度。
+- [x] Step 2 对行为问题先写复现测试，观察预期失败，再最小修复并重跑全套。
+- [x] Step 3 核对文档链接和命令、确认无凭据与业务数据进入提交。
+- [x] Step 4 执行 `git diff --check`，确认测试 exit 0、构建成功，再提交和推送本分支。
 
 ## 自审说明与执行记录
 
 本轮只恢复已批准模块的工程文档并收尾现有成本通道，Spec 08–09 的新功能需各自先写详细计划。Task 1、2 属于文档和注释维护，不新增镜像实现的测试。Task 3 的既有行为测试按当前代码重跑，只有实际发生的新行为修复才记录新的 RED→GREEN。原工作流已获得连续执行授权，执行方式沿用本会话内联方式。
+
+
+## 本轮完成证据
+
+- 文档路径扫描和计划测试名扫描均无缺失引用。
+- `uv run ruff check .`、`uv run ruff format --check .`、`uv run mypy` 均 exit 0，类型检查覆盖 236 个源文件。
+- 指定的规划器和取消专项共 34 个测试通过，全量单元测试 419 个通过。
+- 全量数据库集成测试 116 个通过，独立重跑 mysql57/mysql80 网关测试 2 个通过，正常路径使用真实 EXPLAIN。
+- wheel 构建成功。独立审阅无 Critical/Important 代码问题，三项文档问题已修正。
+- 本轮没有新增业务行为修复，不倒填历史 RED→GREEN。新功能后续继续按先失败再实现执行。
+
+执行取舍沿用用户授权的分支与连续内联方式，计划保持在本仓库 `docs/plans/`。技能脚本只有云端资源位置，因此使用本地 ledger 记录，未声称调用了不存在的执行器脚本。网关注释与未提交的成本通道属于同一文件，随成本实现一并提交。

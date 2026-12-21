@@ -76,7 +76,7 @@
 - [ ] Step 2 修改身份行为时先写针对该行为的失败断言，运行 `uv run pytest -m integration -q tests/integration/security/test_authentication.py` 并记录 RED。
 - [ ] Step 3 最小实现摘要存储与 active 检查。完整 Key 只在创建事务提交后输出一次。
 - [ ] Step 4 运行上述集成命令，预期 PASS，再运行 `tests/integration/test_migrations.py` 验证升级降级和 ORM 一致。
-- [ ] Step 5 检查 `python -m text2sql.security principals create --help` 的 user、tenant、role 参数，提交身份模块及迁移。
+- [ ] Step 5 检查 `uv run python -m text2sql.security principals create --help` 的 user、tenant、role 参数，提交身份模块及迁移。
 
 ### Task 2 纯 SQL 策略入口
 
