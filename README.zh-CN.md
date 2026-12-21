@@ -42,7 +42,7 @@ uv run pytest -q tests/unit/metadata/test_collector_build.py -k indexes_grouped
 | [评测](benchmarks/acceptance/README.md) | 在两版 MySQL 运行草稿题集和元数据规模实验。 | 已实现金标准自比 |
 | [关联图](src/text2sql/graph/) | 校验关系证据，识别角色歧义和关联扇出。 | 已实现 |
 | [语义层](src/text2sql/semantic/) | 校验指标与维度，构建不可变的候选版本。 | 已实现，使用合成演示角色 |
-| [规划](docs/specs/06-ir-compiler.md) | 解析 Query IR、处理日历范围并编译查询。 | IR、修改和算式已实现，完整编译器开发中 |
+| [规划](docs/specs/06-ir-compiler.md) | 解析 Query IR、处理日历范围并编译查询。 | 已接入 `gold_ir` 评测 |
 | [执行](docs/specs/07-gateway.md) | 校验 SQL，限制访问权限、执行时间和结果行数。 | 计划中 |
 
 <details>

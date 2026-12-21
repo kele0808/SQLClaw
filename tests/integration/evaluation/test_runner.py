@@ -9,18 +9,22 @@ from pydantic import SecretStr
 from sqlalchemy import Engine, create_engine, make_url, select
 
 from tests.integration.conftest import REPO_ROOT, require_env
+from tests.integration.evaluation.compiler_checks import verify_windows_and_nested
 from text2sql.core.config import get_settings
 from text2sql.db.system import session_scope
 from text2sql.evaluation.dataset import Target
 from text2sql.evaluation.executor import FixtureExecutor
 from text2sql.evaluation.models import EvalResult, EvalRun
 from text2sql.evaluation.predictors.base import EvalItem, Prediction, RunContext
+from text2sql.evaluation.predictors.gold_ir import GoldIrPredictor
 from text2sql.evaluation.runner import run
 from text2sql.evaluation.synthetic.fingerprint import Fingerprint
 from text2sql.evaluation.synthetic.seed import tenant_url
 from text2sql.metadata.catalog.repository import save_snapshot
 from text2sql.metadata.collector.mysql import collect_snapshot
 from text2sql.metadata.release import create_release
+from text2sql.release.builder import build_candidate_release
+from text2sql.release.bundle import load_bundle
 
 pytestmark = pytest.mark.integration
 
@@ -103,3 +107,25 @@ def test_gold_roundtrip_and_changed_fingerprint(
         settings.eval_tenant_db_urls["1002"] = settings.eval_tenant_db_urls["1001"]
         with pytest.raises(ValueError, match="account"):
             executor.execute(1002, "SELECT 1")
+
+    with session_scope() as session:
+        candidate = build_candidate_release(
+            session,
+            datasource_id=settings.datasource_id,
+            semantic_dir=REPO_ROOT / "semantic_definitions/ticket_demo",
+            created_by="test",
+        )
+    compiled = run(
+        target=target, release_id=candidate, root=root, output=tmp_path, predictor=GoldIrPredictor()
+    )
+    with session_scope() as session:
+        rows = session.scalars(select(EvalResult).filter_by(run_id=compiled.id)).all()
+    assert compiled.status == "COMPLETED"
+    assert compiled.summary["counts"]["skipped"] == 7
+    assert compiled.summary["counts"]["errors"] == 0
+    assert {row.question_id: row.compare_reason for row in rows if row.result_match is False} == {}
+    assert sum(row.result_match is True for row in rows) == 43
+    assert compiled.verdict == "NOT_EVALUATED"
+    with session_scope() as session:
+        bundle = load_bundle(session, candidate)
+    verify_windows_and_nested(bundle, target)

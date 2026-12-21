@@ -22,13 +22,18 @@ required_tables:
 ir_expressibility: EXPRESSIBLE
 expected_ir:
   metrics:
-  - cancelled_work_order_count
+  - work_order_count
   dimensions:
   - id: department
     join_role: HANDLER_DEPARTMENT
   time_range:
     type: CALENDAR_TO_DATE
     unit: MONTH
+  filters:
+  - dimension: work_order_status
+    op: '='
+    values:
+    - 已取消
 status: DRAFT
 author: Codex
 notes: 遵循验收集统一口径。

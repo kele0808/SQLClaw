@@ -12,6 +12,7 @@ from text2sql.core.errors import AppError
 from text2sql.db.system import session_scope
 from text2sql.evaluation.dataset import DEFAULT_DIR, load_dataset
 from text2sql.evaluation.distractors import build_distractors
+from text2sql.evaluation.predictors.gold_ir import GoldIrPredictor
 from text2sql.evaluation.report import REPORT_DIR, write_report
 from text2sql.evaluation.runner import run
 from text2sql.evaluation.synthetic.seed import seed
@@ -30,7 +31,7 @@ def _parser() -> argparse.ArgumentParser:
     validate = sub.add_parser("validate-dataset")
     for cmd in (evaluate, validate):
         cmd.add_argument("--allow-partial", action="store_true")
-    evaluate.add_argument("--predictor", choices=("gold_sql",), required=True)
+    evaluate.add_argument("--predictor", choices=("gold_sql", "gold_ir"), required=True)
     evaluate.add_argument("--release", default="active")
     evaluate.add_argument("--questions")
     evaluate.add_argument("--distractors", type=int, default=0)
@@ -65,6 +66,7 @@ def _dispatch(args: argparse.Namespace) -> None:
     else:
         result = run(
             target=args.target,
+            predictor=GoldIrPredictor() if args.predictor == "gold_ir" else None,
             release_id=None if args.release == "active" else int(args.release),
             questions=args.questions.split(",") if args.questions is not None else None,
             allow_partial=args.allow_partial,

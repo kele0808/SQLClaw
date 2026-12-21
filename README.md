@@ -42,7 +42,7 @@ Look for `1 passed`. Run `uv run pytest` for the rest of the unit suite.
 | [Evaluation](benchmarks/acceptance/README.md) | Run draft acceptance fixtures and metadata scale experiments on both MySQL versions. | Implemented, gold SQL self-check |
 | [Join graph](src/text2sql/graph/) | Validate relationship evidence, detect role ambiguity and identify fan-out. | Implemented |
 | [Semantics](src/text2sql/semantic/) | Validate metrics and dimensions, then build immutable candidate releases. | Implemented, synthetic demo roles |
-| [Planning](docs/specs/06-ir-compiler.md) | Parse Query IR, resolve calendar ranges and compile structured queries. | IR, edits and arithmetic available, full compiler in progress |
+| [Planning](docs/specs/06-ir-compiler.md) | Parse Query IR, resolve calendar ranges and compile structured queries. | Implemented for the gold IR evaluator |
 | [Execution](docs/specs/07-gateway.md) | Validate SQL and apply read-only access, timeouts and row limits. | Planned |
 
 <details>

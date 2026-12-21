@@ -2,14 +2,22 @@
 
 from pathlib import Path
 
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from text2sql.graph.loader import load_join_definitions
 from text2sql.graph.store import load_join_graph, save_join_graph_version
 from text2sql.metadata.catalog.repository import latest_snapshot_id, load_snapshot
 from text2sql.metadata.release import create_release
-from text2sql.semantic.loader import load_definitions
+from text2sql.metadata.stale import StaleSet
+from text2sql.planner.context import CompileContext, Compiled
+from text2sql.planner.query_ir import QueryIR
+from text2sql.planner.time_planner import business_today
+from text2sql.release.bundle import ReleaseBundle
+from text2sql.semantic.loader import build_semantic_model, load_definitions
+from text2sql.semantic.models import SemanticIssue, SemanticLoadError
 from text2sql.semantic.store import save_semantic_version
+from text2sql.sql.generator.compiler import compile_ir
 
 
 def build_candidate_release(
@@ -41,6 +49,26 @@ def build_candidate_release(
             created_by=created_by,
         )
         graph = load_join_graph(session, gid, snapshot)
+        if defs.examples:
+            semantic = build_semantic_model(defs, snapshot, graph)
+            bundle = ReleaseBundle(
+                0, datasource_id, snapshot, graph, semantic, "mysql", snapshot.server.version
+            )
+            ctx = CompileContext(bundle, StaleSet(frozenset()), business_today(), 1000)
+            issues = []
+            for example in defs.examples:
+                if example.status != "VERIFIED":
+                    continue
+                try:
+                    outcome = compile_ir(QueryIR.model_validate(example.ir), ctx)
+                except ValidationError:
+                    outcome = None
+                if not isinstance(outcome, Compiled):
+                    issues.append(
+                        SemanticIssue("EXAMPLE", example.id, "EXAMPLE_PLAN_FAILED", "IR 编译失败")
+                    )
+            if issues:
+                raise SemanticLoadError(tuple(issues))
         sid = save_semantic_version(
             session, snapshot=snapshot, graph=graph, defs=defs, created_by=created_by
         )
