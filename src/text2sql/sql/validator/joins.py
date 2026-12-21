@@ -25,6 +25,12 @@ def _reject() -> GatewayError:
 
 
 def origin(scope: Scope, column: exp.Column) -> tuple[str, str] | None:
+    """Resolve direct column passthrough to a base table, including correlation.
+
+    Computed projections intentionally have no direct origin here. Treating an
+    arbitrary expression as a key would invent join evidence. Qualification is
+    a precondition, otherwise aliases may not identify their intended source.
+    """
     source = scope.sources.get(column.table)
     if source is None and scope.can_be_correlated and scope.parent is not None:
         return origin(scope.parent, column)
@@ -41,6 +47,12 @@ def origin(scope: Scope, column: exp.Column) -> tuple[str, str] | None:
 
 
 def unique_on(source: exp.Table | Scope, columns: set[str]) -> bool:
+    """Prove uniqueness at exactly the selected derived relation's grain.
+
+    GROUP BY must match the projected join columns. A DISTINCT UNION only
+    proves uniqueness when its entire projection is the join key. A LIMIT or
+    a few matching sample rows is not evidence for future result sets.
+    """
     if not isinstance(source, Scope) or not isinstance(source.expression, exp.Query):
         return False
     query = source.expression

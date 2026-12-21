@@ -14,6 +14,12 @@ def _deny() -> GatewayError:
 
 
 def _public_projection(scope: Scope, name: str) -> bool:
+    """Require a sensitive bare column to remain visible through every parent.
+
+    Masking addresses final output positions. An intermediate projection that
+    disappears, becomes an expression or has ambiguous passthrough cannot be
+    safely mapped to a final cell, so it must be rejected.
+    """
     current = scope
     while current.parent is not None:
         parent = current.parent

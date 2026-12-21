@@ -56,11 +56,11 @@
 - Consumes `validate_sql(req, settings) -> ValidatedSql`、`CostChecker.explain(validated, req) -> ExplainSummary`、`Gateway.execute(req) -> ExecutionResult`。
 - Produces 权限检查顺序、基表/CTE 作用域、唯一性证据、跨期连接、定时取消、审计提交的可定位说明。
 
-- [ ] Step 1 阅读函数调用者和对应测试，标出需要解释的约束。
-- [ ] Step 2 添加模块契约、公共方法 docstring 和局部原因注释，说明错误传播与事务所有权。
-- [ ] Step 3 在学习文档写清账号权限矩阵、正常流程、拒绝流程和本地配置步骤，链接相关模块。
-- [ ] Step 4 运行 `uv run ruff check . && uv run ruff format --check . && uv run mypy`。预期全部 exit 0。
-- [ ] Step 5 检查 `git diff`，确认新增注释与代码一致，提交注释和说明文档。
+- [x] Step 1 阅读函数调用者和对应测试，标出需要解释的约束。
+- [x] Step 2 添加模块契约、公共方法 docstring 和局部原因注释，说明错误传播与事务所有权。
+- [x] Step 3 在学习文档写清账号权限矩阵、正常流程、拒绝流程和本地配置步骤，链接相关模块。
+- [x] Step 4 运行 `uv run ruff check . && uv run ruff format --check . && uv run mypy`。预期全部 exit 0。
+- [x] Step 5 检查 `git diff`，确认新增注释与代码一致，提交注释和说明文档。
 
 ### Task 3 独立 EXPLAIN 已批准改动的验证
 

@@ -37,6 +37,13 @@ class ValidatedSql:
 
 
 def validate_sql(req: ExecutionRequest, settings: Settings) -> ValidatedSql:
+    """Return qualified, authorized SQL without opening any database connection.
+
+    Qualification must precede join and PII checks so aliases and stars have
+    explicit sources. LIMIT rewriting runs last and copies the AST, preserving
+    the column positions used by the masking policy. Caller-supplied plan_mode
+    is audit context, never a reason to bypass these checks.
+    """
     if not 0 < req.max_rows <= settings.max_rows:
         raise ValueError("request row budget exceeds gateway configuration")
     limits = AstLimits(

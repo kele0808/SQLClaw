@@ -17,6 +17,13 @@ class ExplainSummary:
 
 
 def parse_explain(plan: dict[str, Any] | str) -> ExplainSummary:
+    """Extract conservative scan estimates from MySQL 5.7/8.0 JSON plans.
+
+    Each nested_loop belongs to its own query block. Materialized subqueries
+    contribute their own maxima, rather than multiplying independent blocks.
+    Malformed or missing table estimates reject the plan instead of making a
+    failed parse look like a cheap query. Constant plans may have no table.
+    """
     try:
         document = json.loads(plan) if isinstance(plan, str) else plan
         if not isinstance(document, dict) or not isinstance(document.get("query_block"), dict):

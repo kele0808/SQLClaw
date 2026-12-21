@@ -17,6 +17,13 @@ T = TypeVar("T")
 
 
 class TenantPools:
+    """Own per-tenant engines and dispose them when the gateway shuts down.
+
+    This class supplies connection mechanics only. Gateway must validate SQL,
+    authorize the principal and enforce the row budget before using it.
+    CostChecker uses a distinct instance with isolated cost credentials.
+    """
+
     def __init__(self, settings: Settings):
         self.settings = settings
         self._engines: dict[str, Engine] = {}
@@ -68,7 +75,17 @@ class TenantPools:
             yield conn
 
     def run(self, conn: Connection, tenant: int, timeout: int, work: Callable[[], T]) -> T:
+        """Run one bounded operation while retaining exclusive connection ownership.
+
+        ``work`` includes fetching, not just submitting the SQL, so streaming
+        cannot outlive the deadline. The connection ID is captured while this
+        caller owns the checkout. Cancellation uses the same account to avoid
+        granting PROCESS or cross-account thread termination privileges.
+        """
         connection_id = int(conn.exec_driver_sql("SELECT CONNECTION_ID()").scalar_one())
+        # A timer may wake just as work completes. The done flag avoids an
+        # unnecessary KILL, and join below prevents a late timer from targeting
+        # a connection already returned to the pool for another request.
         done = Event()
         expired = Event()
         engine = self.engine(tenant)

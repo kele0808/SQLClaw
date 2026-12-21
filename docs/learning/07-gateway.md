@@ -14,8 +14,58 @@
 
 CHECK 和 EXECUTE 都在独立系统库事务记录审计，审计提交失败时查询结果无法返回。审计包含输入 SQL 和执行 SQL，不包含结果行。集成测试覆盖身份禁用、迁移一致性、审计以及执行后处理。
 
-## EXPLAIN 权限阻塞
+## 独立成本通道
 
-MySQL 5.7 与 8.0 的租户视图账号可查询视图，但 EXPLAIN FORMAT=JSON 返回 1345。仅增加视图 SHOW VIEW 权限不能解决。按现有隔离方案无法在同一租户账号上完成规格要求的成本检查，设计选择等待用户确认。实际网关会拒绝该请求，集成测试显式记录真实拒绝，再用 EXPLAIN 桩验证限行、脱敏和审计。EXPLAIN 桩仅在测试内使用。
+2026-12-21 用户确认保留租户视图隔离，并改用独立的内部 EXPLAIN 账号。MySQL 5.7 与 8.0 的视图执行账号仍只具有本租户视图 SELECT。成本账号拥有底层表 SELECT 和租户视图 SELECT、SHOW VIEW，通过 `T2S_EXPLAIN_DB_URL` 单独配置。它属于受信任的网关组件。
+
+`CostChecker.explain` 再次验证执行请求，检查配置的成本连接与租户连接指向相同实例且账号不同，再将 SQL 的实际基表引用限定到当前租户视图库。CTE、派生表与关联别名保持原作用域。该入口始终执行固定的 EXPLAIN FORMAT=JSON，只返回结构化扫描摘要。普通读取仍由 `TenantPools` 的租户连接执行。
+
+成本账号未配置、连接实例不一致、版本不一致、执行计划错误或超时都终止执行，并写审计。取消使用成本账号自己的新连接。两版数据库的正常网关测试已移除 EXPLAIN 桩，拒绝和审计故障测试用明确的故障注入验证失败行为。
+
+本地运行前迁移系统库。需要重新创建可丢弃夹具时执行演示库 seed，它会删除并重建演示表，同时创建专用 `t2s_explain` 用户。已有演示数据需要保留时不要运行 seed，账号配置由本地管理员单独完成。`.env.example` 包含本地配置。切换 MySQL 版本时同时切换业务元数据、租户和成本连接端口，生产使用 DBA 配置的只读副本账号。
 
 参考 [SQLGlot](https://github.com/tobymao/sqlglot) 的 scope 与 qualify 实现，以及 [MySQL EXPLAIN 文档](https://dev.mysql.com/doc/refman/8.0/en/explain.html) 的权限要求。
+
+## 账号与数据权限
+
+| 账号 | 配置来源 | 数据库权限 | 网关用途 |
+| --- | --- | --- | --- |
+| 元数据采集账号 | `T2S_BUSINESS_DB_URL` | 快照和元数据采集需要的只读权限 | 元数据同步和就绪检查 |
+| 租户执行账号 | `T2S_TENANT_DB_URLS[tenant_id]` | 当前租户视图库 SELECT | 获取当前租户业务行 |
+| 内部成本账号 | `T2S_EXPLAIN_DB_URL` | 底层表 SELECT、租户视图 SELECT 和 SHOW VIEW | 固定 FORMAT=JSON 执行计划摘要 |
+
+成本账号拥有底层只读权限，凭据属于可信后端。SQL 校验、租户库绑定和独立调用入口共同限制其使用范围。不能把该凭据交给用户或前端。连接 URL 的 host、port 和 username 检查在 `CostChecker._pool` 中，版本检查在 `CostChecker.explain` 中。
+
+一次成功 EXECUTE 的步骤如下。
+
+1. `validate_sql` 完成完整策略校验，生成字段已限定的 SQL 和脱敏位置。
+2. 网关获取当前数据源的并发槽位并打开租户连接，核对版本。
+3. `CostChecker.explain` 重验请求，打开独立成本连接，把真实表限定到当前租户库。
+4. `parse_explain` 提取扫描摘要，`check_cost` 判定阈值或生成告警。
+5. 租户连接执行已校验 SQL，最多读取预算加一行。
+6. 丢弃额外行、设置 truncated，并通过 `mask_rows` 转换受保护单元格。
+7. MySQL 连接归还后，系统库独立提交审计。审计提交成功才返回 ExecutionResult。
+
+## 错误、连接与取消
+
+成本连接或执行连接失败都由 Gateway 分类并审计。TIMEOUT 在成本检查阶段记录为 COST，普通读取超时记录为 EXECUTION。权限拒绝和成本超限不能通过重试换账号绕过。
+
+取消线程捕获本次独占连接的 CONNECTION_ID，以同一个账号新开连接发送 KILL QUERY。`done` 事件避免已经完成的工作再取消，`timer.join()` 保证取消回调结束后才可能归还原连接。超时连接被 invalidate，下次借用必须建立或获取另一条有效连接。单元用例验证取消与失效调用顺序，真实长查询是否从 PROCESSLIST 消失仍需数据库层单独验收。
+
+## 本地验证与排查
+
+在可重建的 Compose 演示环境中配置 `.env.example` 对应的元数据、租户、成本和测试连接。以 mysql80 为例，三个业务相关 URL 都指向端口 3308。mysql57 对应 3307。先运行迁移，已有演示库可直接运行测试；seed 会重建夹具，只有确认本地数据允许重建时才执行。
+
+```bash
+uv run alembic upgrade head
+uv run python -m text2sql.evaluation seed --target mysql80
+uv run pytest -q tests/unit/sql/test_cost.py tests/unit/sql/test_cancellation.py
+set -a
+source .env
+set +a
+uv run pytest -m integration -q tests/integration/evaluation/test_runner.py
+```
+
+当成本检查返回 TENANT_NOT_CONFIGURED，核对成本 URL 是否配置、租户映射是否存在、两者是否同实例且不同账号。DB_PERMISSION_DENIED 需要 DBA 核对底层只读表和视图权限。VERSION_UNSUPPORTED 需要同步连接与 release 的实际版本。COST_EXCEEDED 由用户缩小查询范围，不能在请求内自动放宽阈值。
+
+计划的未完成验收见 `docs/plans/07-gateway.md`。共享数据源跨进程并发、真实超时取消和业务审核分别需要自己的证据。
