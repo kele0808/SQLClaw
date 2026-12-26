@@ -179,3 +179,12 @@ def test_numeric_calculations_have_only_summary_statistics(kind: str) -> None:
     query = replace(QUERY, output_columns=(*QUERY.output_columns[:2], col))
     data = json.loads(_summary(result((443, "x", 2), (444, "y", 3)), query))
     assert data["metrics"] == {"prior": {"min": "2", "max": "3", "sum": "5"}}
+
+
+def test_template_discloses_empty_and_truncated_results(bundle: ReleaseBundle) -> None:
+    from text2sql.agent.results import describe_result
+
+    empty = describe_result(result(), QUERY, IR, bundle)
+    assert "没有符合条件的数据" in empty.explanation
+    limited = describe_result(replace(result((1, "a", 1)), truncated=True), QUERY, IR, bundle)
+    assert "截断" in limited.explanation and "前 1 行" in limited.explanation

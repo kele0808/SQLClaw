@@ -101,3 +101,37 @@ uv run pytest -q tests/security/test_fallback.py tests/security/test_nl_injectio
 ```
 
 [SQLGlot lineage 源码与接口](https://sqlglot.com/sqlglot/lineage.html) 展示了如何从投影追溯列依赖。[Scope 实现](https://sqlglot.com/sqlglot/optimizer/scope.html) 解释了 selected_sources 的选择范围。对照 [SQLGlot 仓库](https://github.com/tobymao/sqlglot) 阅读时以项目 uv.lock 锁定版本为准。Python 的 [Decimal 文档](https://docs.python.org/3/library/decimal.html) 给出了浮点转换对边界判断的影响。
+
+## 从 trace_id 还原一次查询
+
+先找到主记录，再按 query_id 分别读事件与审计。不能把两张明细表直接按 query_id 拼起来统计。一次修复加一次成功理解可能有两条模型事件，预检和执行又有两条审计，直接连接会得到四行，重复计算 token 和执行次数。
+
+| 表 | 每条记录代表什么 | 如何核查 |
+| --- | --- | --- |
+| query_execution | 一次提问 | 看 status、release_id、计划模式、调用次数与最终行数 |
+| query_trace_event | 一个确定性节点或一次模型尝试 | 按 seq 查看错误类别和已报告用量 |
+| query_audit | 一次网关预检或执行 | 看 action、outcome 和网关实际执行的语句 |
+
+下面的只读示例在开发环境的系统库执行，使用 psql 变量传入查询 ID。示例刻意不读取问题、IR 和 SQL，这些字段可能含用户输入或业务字面量。
+
+```sql
+SELECT query_id, trace_id, release_id, status, llm_calls, repair_count,
+       auto_execute, row_count, truncated
+FROM query_execution WHERE query_id = :'query_id';
+
+SELECT seq, node, status, llm_task, error_category, input_tokens, output_tokens
+FROM query_trace_event WHERE query_id = :'query_id' ORDER BY seq;
+
+SELECT action, outcome, error_category, row_count
+FROM query_audit WHERE query_id = :'query_id' ORDER BY id;
+```
+
+### 追踪时间和事务
+
+并发候选可能以不同顺序完成。seq 表示落库时的事件顺序，started_at 表示各次调用的真实开始时间。模型重试重新申请预算并记录新的 UTC 时间，超时判断使用单调时钟。没有返回 token 数的失败尝试仍然计入 llm_calls，事件中用量为 NULL。主记录的用量是已报告部分的和，不能据此推断失败免费。
+
+[存储接口](../../src/text2sql/agent/store.py) 要求调用方管理事务。创建 running 记录后尽快提交。耗时的网络和业务库工作在事务外完成。写入节点时用 lock_running_query 获取行锁并刷新 ORM 身份映射，确保累计值来自最新记录。数据库还约束同一 query_id 的 seq 唯一。完成、预检、失败、拒绝或澄清后，后续写入不能重新打开该问题。
+
+预检通过时保留网关限定后的 SQL 和口径，row_count 为 NULL。执行成功但没有命中时 row_count 为 0。完整数据只在同步调用栈返回。[存储集成测试](../../tests/integration/agent/test_store.py) 给结果行和生成解释放入同一个标记，再从新会话重新读取主表，确认标记未被复制。检索命中只记录列键。主记录中的问题、IR、澄清选项和 SQL 仍需按租户与身份保护，不可当成公开日志。
+
+参考 [PostgreSQL 行锁](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS) 与 [SQLAlchemy Session.get](https://docs.sqlalchemy.org/en/20/orm/session_api.html#sqlalchemy.orm.Session.get)。前者解释锁何时释放，后者说明 populate_existing 如何绕开身份映射的旧值。

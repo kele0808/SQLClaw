@@ -71,6 +71,9 @@ def test_retry_after_and_budget() -> None:
     assert caught.value.code == "LLM_BUDGET_EXCEEDED"
     assert len(server.requests) == 2
     assert [a.error_category for a in provider.budget.attempts] == ["LLM_RATE_LIMITED", None]
+    first_attempt, retry = provider.budget.attempts
+    assert first_attempt.started_at and retry.started_at
+    assert first_attempt.started_at < retry.started_at
 
 
 @pytest.mark.parametrize(

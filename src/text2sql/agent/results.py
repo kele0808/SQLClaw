@@ -81,7 +81,13 @@ def describe_result(
             elif column.kind in {"METRIC", "OFFSET_METRIC"}:
                 names.append(metrics.get(column.ref.partition("@")[0], column.name))
     subject = "、".join(dict.fromkeys(names)) or "本次查询"
-    explanation = f"{subject}返回 {result.row_count} 行。{label}"
+    if result.truncated:
+        summary = f"结果已截断，只显示前 {result.row_count} 行"
+    elif not result.row_count:
+        summary = "没有符合条件的数据"
+    else:
+        summary = f"返回 {result.row_count} 行"
+    explanation = f"{subject}{summary}。{label}"
     settings = get_settings()
     if settings.llm_explain_results and provider and compiled:
         messages = build_messages(

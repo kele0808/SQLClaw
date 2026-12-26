@@ -3,6 +3,7 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from threading import Lock, local
 from time import monotonic
 from typing import Any, Literal, Protocol
@@ -51,6 +52,7 @@ class Attempt:
     input_tokens: int | None = None
     output_tokens: int | None = None
     error_category: str | None = None
+    started_at: datetime | None = None
 
 
 class QueryBudget:
@@ -96,6 +98,9 @@ class QueryBudget:
             self._check(request)
             self._reserved += request.max_output_tokens
             self._worker.reservation = request.max_output_tokens
+            # Each retry reserves separately. Wall time is for correlation only,
+            # deadlines and durations always use the monotonic clock.
+            self._worker.started_at = datetime.now(UTC)
         try:
             yield
         finally:
@@ -120,6 +125,7 @@ class QueryBudget:
             # atomically, so peers never see both amounts counted together.
             self._reserved -= self._worker.reservation
             self._worker.reservation = 0
+            attempt.started_at = self._worker.started_at
             self.attempts.append(attempt)
             self.used += (attempt.input_tokens or 0) + (attempt.output_tokens or 0)
             self._worker.latest = attempt
