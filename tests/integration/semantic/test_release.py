@@ -18,8 +18,10 @@ from text2sql.metadata.catalog.value_store import search_values
 from text2sql.metadata.collector.mysql import collect_snapshot
 from text2sql.metadata.jobs import run_value_index
 from text2sql.metadata.release import activate_release, create_release, get_release
+from text2sql.metadata.stale import StaleSet
 from text2sql.release.builder import build_candidate_release
 from text2sql.release.bundle import load_active_bundle, load_bundle
+from text2sql.retrieval.keyword import retrieve
 from text2sql.semantic.cli import main
 from text2sql.semantic.models import SemanticLoadError
 
@@ -53,6 +55,8 @@ def test_bundle(
             for _ in range(2)
         ]
         first, second = [get_release(session, i) for i in ids]
+        assert first.prompt_version and first.prompt_version.startswith("p_")
+        assert first.model_version == second.model_version == "fake:scripted"
         assert first.status == "CANDIDATE" and first.release_id != second.release_id
         assert (
             first.join_graph_version_id
@@ -110,6 +114,14 @@ def test_bundle(
                 session, datasource_id=source, text_value="制造行业", tenant_key=tenant
             )
             assert any(h.value == "制造" and h.exact for h in hits)
+            result = retrieve(
+                "制造行业",
+                load_bundle(session, rid),
+                StaleSet(frozenset()),
+                tenant_key=tenant,
+                session=session,
+            )
+            assert any(hit.value == "制造" for hit in result.value_hits)
         raw["columns"].pop("t_employee.tenant_id")
         columns.write_text(yaml.safe_dump(raw))
         count = session.scalar(text("SELECT COUNT(*) FROM metadata_release"))
