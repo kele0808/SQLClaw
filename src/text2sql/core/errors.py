@@ -30,3 +30,12 @@ class AppError(Exception):
         self.code = code
         self.message = message
         self.status_code = status_code
+
+
+# Spec 08 model and routing failures
+LLM_OUTPUT_INVALID = "LLM_OUTPUT_INVALID"
+LLM_UNAVAILABLE = "LLM_UNAVAILABLE"
+LLM_RATE_LIMITED = "LLM_RATE_LIMITED"
+LLM_BUDGET_EXCEEDED = "LLM_BUDGET_EXCEEDED"
+AGENT_DEADLINE_EXCEEDED = "AGENT_DEADLINE_EXCEEDED"
+OUT_OF_COVERAGE = "OUT_OF_COVERAGE"

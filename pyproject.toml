@@ -64,3 +64,4 @@ dev = [
 
 [tool.hatch.build.targets.wheel.force-include]
 "deployment/mysql/ticket_demo/schema.sql" = "text2sql/evaluation/synthetic/schema.sql"
+"prompts" = "text2sql/llm/prompt_files"

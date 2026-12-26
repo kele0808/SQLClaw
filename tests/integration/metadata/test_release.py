@@ -87,6 +87,9 @@ def test_second_activation_records_previous(snapshot_id: int) -> None:
 def test_activate_is_refused_in_prod(snapshot_id: int, monkeypatch: pytest.MonkeyPatch) -> None:
     release_id = _create(snapshot_id)
     monkeypatch.setenv("T2S_ENV", "prod")
+    monkeypatch.setenv("T2S_LLM_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("T2S_LLM_BASE_URL", "https://example.invalid")
+    monkeypatch.setenv("T2S_LLM_MODEL", "fixture")
     get_settings.cache_clear()
     with pytest.raises(AppError) as excinfo, session_scope() as session:
         activate_release(session, release_id, actor="dev", reason="r")
@@ -163,6 +166,9 @@ def test_low_level_activate_also_requires_gate_in_prod(
 ) -> None:
     release_id = _create(snapshot_id)
     monkeypatch.setenv("T2S_ENV", "prod")
+    monkeypatch.setenv("T2S_LLM_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("T2S_LLM_BASE_URL", "https://example.invalid")
+    monkeypatch.setenv("T2S_LLM_MODEL", "fixture")
     get_settings.cache_clear()
     with pytest.raises(AppError) as excinfo, session_scope() as session:
         move_pointer(

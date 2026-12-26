@@ -5,8 +5,11 @@ from pathlib import Path
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
+from text2sql.core.config import get_settings
 from text2sql.graph.loader import load_join_definitions
 from text2sql.graph.store import load_join_graph, save_join_graph_version
+from text2sql.llm.base import get_llm_provider
+from text2sql.llm.prompts import prompt_version
 from text2sql.metadata.catalog.repository import latest_snapshot_id, load_snapshot
 from text2sql.metadata.release import create_release
 from text2sql.metadata.stale import StaleSet
@@ -72,12 +75,17 @@ def build_candidate_release(
         sid = save_semantic_version(
             session, snapshot=snapshot, graph=graph, defs=defs, created_by=created_by
         )
+        # Constructing the adapter reads configuration only. Release creation
+        # never sends catalog data or test questions to an external model.
+        provider = get_llm_provider(get_settings())
         return create_release(
             session,
             datasource_id=datasource_id,
             snapshot_id=snapshot_id,
             join_graph_version_id=gid,
             semantic_version_id=sid,
+            prompt_version=prompt_version(),
+            model_version=f"{provider.name}:{provider.model}",
             created_by=created_by,
             note=note,
         )

@@ -38,5 +38,8 @@ def test_production_cannot_seed(monkeypatch: pytest.MonkeyPatch) -> None:
     from text2sql.evaluation.synthetic.seed import seed
 
     monkeypatch.setenv("T2S_ENV", "prod")
+    monkeypatch.setenv("T2S_LLM_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("T2S_LLM_BASE_URL", "https://example.invalid")
+    monkeypatch.setenv("T2S_LLM_MODEL", "fixture")
     with pytest.raises(ValueError, match="dev or test"):
         seed("mysql57")

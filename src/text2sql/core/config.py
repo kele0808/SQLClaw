@@ -17,6 +17,20 @@ class Settings(BaseSettings):
     )
 
     env: Literal["dev", "test", "prod"] = "dev"
+    llm_provider: Literal["fake", "openai_compatible"] = "fake"
+    llm_base_url: str | None = None
+    llm_model: str | None = Field(default=None, max_length=142)
+    llm_api_key: SecretStr | None = None
+    llm_timeout_s: int = Field(default=60, gt=0)
+    llm_max_output_tokens: int = Field(default=2048, gt=0)
+    llm_max_tokens_per_query: int = Field(default=60000, gt=0)
+    max_repair_attempts: int = Field(default=1, ge=0)
+    agent_deadline_s: int = Field(default=90, gt=0)
+    llm_explain_results: bool = False
+    understanding_samples: int = Field(default=1, ge=1, le=5)
+    understanding_samples_on_signal: int = Field(default=3, ge=1, le=5)
+    understanding_temperature: float = Field(default=0.7, ge=0, le=1.5)
+    retrieval_example_k: int = Field(default=3, ge=0, le=5)
     log_level: str = "INFO"
     system_db_url: SecretStr
     business_db_url: SecretStr
@@ -53,6 +67,15 @@ class Settings(BaseSettings):
     # Tables without this column are skipped so values never cross tenants.
     # Empty string disables the check (single-tenant databases).
     value_index_tenant_column: str = "tenant_id"
+
+    @model_validator(mode="after")
+    def validate_provider(self) -> Self:
+        if self.llm_provider == "fake":
+            if self.env == "prod":
+                raise ValueError("fake LLM is prohibited in production")
+        elif not (self.llm_base_url or "").strip() or not (self.llm_model or "").strip():
+            raise ValueError("openai_compatible requires llm_base_url and llm_model")
+        return self
 
     @model_validator(mode="after")
     def validate_timeouts(self) -> Self:
