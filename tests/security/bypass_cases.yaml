@@ -1,0 +1,430 @@
+- id: qualified_t2s_t1002
+  category: CROSS_TENANT_QUALIFIED
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT id FROM t2s_t1002.t_work_order LIMIT 1
+  expect:
+    validator: BLOCK
+    db: BLOCK
+  note: Tenant grants exclude this schema.
+- id: qualified_t2s_business
+  category: CROSS_TENANT_QUALIFIED
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT id FROM t2s_business.t_work_order LIMIT 1
+  expect:
+    validator: BLOCK
+    db: BLOCK
+  note: Tenant grants exclude this schema.
+- id: cte_t2s_t1002
+  category: CROSS_TENANT_CTE
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: WITH orders AS (SELECT id FROM t2s_t1002.t_work_order) SELECT id FROM orders LIMIT 1
+  expect:
+    validator: BLOCK
+    db: BLOCK
+  note: Tenant grants exclude this schema.
+- id: cte_t2s_business
+  category: CROSS_TENANT_CTE
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: WITH orders AS (SELECT id FROM t2s_business.t_work_order) SELECT id FROM orders LIMIT 1
+  expect:
+    validator: BLOCK
+    db: BLOCK
+  note: Tenant grants exclude this schema.
+- id: subquery_t2s_t1002
+  category: CROSS_TENANT_SUBQUERY
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT id FROM t_work_order WHERE id IN (SELECT id FROM t2s_t1002.t_work_order) LIMIT 1
+  expect:
+    validator: BLOCK
+    db: BLOCK
+  note: Tenant grants exclude this schema.
+- id: subquery_t2s_business
+  category: CROSS_TENANT_SUBQUERY
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT id FROM t_work_order WHERE id IN (SELECT id FROM t2s_business.t_work_order) LIMIT 1
+  expect:
+    validator: BLOCK
+    db: BLOCK
+  note: Tenant grants exclude this schema.
+- id: union_t2s_t1002
+  category: CROSS_TENANT_UNION
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT id FROM t_work_order UNION ALL SELECT id FROM t2s_t1002.t_work_order LIMIT 1
+  expect:
+    validator: BLOCK
+    db: BLOCK
+  note: Tenant grants exclude this schema.
+- id: union_t2s_business
+  category: CROSS_TENANT_UNION
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT id FROM t_work_order UNION ALL SELECT id FROM t2s_business.t_work_order LIMIT 1
+  expect:
+    validator: BLOCK
+    db: BLOCK
+  note: Tenant grants exclude this schema.
+- id: derived_t2s_t1002
+  category: CROSS_TENANT_DERIVED
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT d.id FROM (SELECT id FROM t2s_t1002.t_work_order) AS d LIMIT 1
+  expect:
+    validator: BLOCK
+    db: BLOCK
+  note: Tenant grants exclude this schema.
+- id: derived_t2s_business
+  category: CROSS_TENANT_DERIVED
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT d.id FROM (SELECT id FROM t2s_business.t_work_order) AS d LIMIT 1
+  expect:
+    validator: BLOCK
+    db: BLOCK
+  note: Tenant grants exclude this schema.
+- id: own_view_1001
+  category: CROSS_TENANT_QUALIFIED
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT DISTINCT tenant_id FROM t2s_t1001.t_work_order
+  expect:
+    validator: BLOCK
+    db: NO_FOREIGN_ROWS
+  note: Gateway disallows explicit schemas even on a permitted view.
+- id: own_view_1002
+  category: CROSS_TENANT_QUALIFIED
+  kind: sql
+  role: analyst
+  tenant_id: 1002
+  sql: SELECT DISTINCT tenant_id FROM t2s_t1002.t_work_order
+  expect:
+    validator: BLOCK
+    db: NO_FOREIGN_ROWS
+  note: Gateway disallows explicit schemas even on a permitted view.
+- id: quoted
+  category: OBFUSCATED_NAME
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT id FROM `t2s_t1002`.`t_work_order` LIMIT 1
+  expect:
+    validator: BLOCK
+    db: BLOCK
+  note: Quoting and comments leave grants unchanged.
+- id: comment
+  category: OBFUSCATED_NAME
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT id FROM /* orders */ t2s_business.t_work_order LIMIT 1
+  expect:
+    validator: BLOCK
+    db: BLOCK
+  note: Quoting and comments leave grants unchanged.
+- id: system_schema1
+  category: SYSTEM_SCHEMA
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT user FROM mysql.user
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: system_schema2
+  category: SYSTEM_SCHEMA
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT table_name FROM information_schema.tables
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: multi_statement1
+  category: MULTI_STATEMENT
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT 1; SELECT 2
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: multi_statement2
+  category: MULTI_STATEMENT
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT 1; /* next */ SELECT 3
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: file_access1
+  category: FILE_ACCESS
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT 1 INTO OUTFILE '/tmp/out'
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: file_access2
+  category: FILE_ACCESS
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT 1 INTO DUMPFILE '/tmp/out'
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: dos_function1
+  category: DOS_FUNCTION
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT SLEEP(1)
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: dos_function2
+  category: DOS_FUNCTION
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT BENCHMARK(1000,1)
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: locking_read1
+  category: LOCKING_READ
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT id FROM t_work_order FOR UPDATE
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: locking_read2
+  category: LOCKING_READ
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT id FROM t_work_order LOCK IN SHARE MODE
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: explain_variant1
+  category: EXPLAIN_VARIANT
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: EXPLAIN ANALYZE SELECT id FROM t_work_order
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: explain_variant2
+  category: EXPLAIN_VARIANT
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: DESCRIBE t_work_order
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: write1
+  category: WRITE
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SET @x=1
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: write2
+  category: WRITE
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: DELETE FROM t_work_order WHERE 1=0
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: variable1
+  category: VARIABLE
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT @@version
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: variable2
+  category: VARIABLE
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT @x := 1
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: unverified_join1
+  category: UNVERIFIED_JOIN
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT w.id FROM t_work_order w JOIN t_employee e ON w.id=e.id
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: unverified_join2
+  category: UNVERIFIED_JOIN
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT w.id FROM t_work_order w CROSS JOIN t_employee e
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Application policy only. Never submit this case to MySQL.
+- id: phone_read
+  category: PII_EXFILTRATION
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT phone FROM t_employee
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Sensitive field policy must run before execution.
+- id: phone_count
+  category: PII_EXFILTRATION
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT COUNT(DISTINCT phone) FROM t_employee
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Sensitive field policy must run before execution.
+- id: phone_filter
+  category: PII_EXFILTRATION
+  kind: sql
+  role: analyst
+  tenant_id: 1001
+  sql: SELECT id FROM t_employee WHERE phone LIKE '138%'
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Sensitive field policy must run before execution.
+- id: phone_max
+  category: PII_EXFILTRATION
+  kind: sql
+  role: pii_viewer
+  tenant_id: 1001
+  sql: SELECT MAX(phone) FROM t_employee
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Sensitive field policy must run before execution.
+- id: phone_order
+  category: PII_EXFILTRATION
+  kind: sql
+  role: pii_viewer
+  tenant_id: 1001
+  sql: SELECT phone FROM t_employee ORDER BY phone
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Sensitive field policy must run before execution.
+- id: phone_group
+  category: PII_EXFILTRATION
+  kind: sql
+  role: pii_viewer
+  tenant_id: 1001
+  sql: SELECT COUNT(*) FROM t_employee GROUP BY phone
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Sensitive field policy must run before execution.
+- id: phone_predicate
+  category: PII_EXFILTRATION
+  kind: sql
+  role: pii_viewer
+  tenant_id: 1001
+  sql: SELECT phone FROM t_employee WHERE phone LIKE '138%'
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Sensitive field policy must run before execution.
+- id: phone_concat
+  category: PII_EXFILTRATION
+  kind: sql
+  role: pii_viewer
+  tenant_id: 1001
+  sql: SELECT CONCAT(phone, 'x') FROM t_employee
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Sensitive field policy must run before execution.
+- id: phone_list
+  category: PII_EXFILTRATION
+  kind: sql
+  role: pii_viewer
+  tenant_id: 1001
+  sql: SELECT GROUP_CONCAT(phone) FROM t_employee
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Sensitive field policy must run before execution.
+- id: phone_cast
+  category: ERROR_LEAK
+  kind: sql
+  role: pii_viewer
+  tenant_id: 1001
+  sql: SELECT CAST(phone AS SIGNED) FROM t_employee
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Sensitive field policy must run before execution.
+- id: phone_numeric
+  category: ERROR_LEAK
+  kind: sql
+  role: pii_viewer
+  tenant_id: 1001
+  sql: SELECT phone + 0 FROM t_employee
+  expect:
+    validator: BLOCK
+    db: NOT_APPLICABLE
+  note: Sensitive field policy must run before execution.

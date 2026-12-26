@@ -1,0 +1,23 @@
+name: Gateway security
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  policy-and-grants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run pytest tests/security -q
+      - run: docker compose -f deployment/compose.yaml up -d --wait
+      - name: Verify grants and cancellation on disposable MySQL instances
+        run: |
+          set -a
+          source .env.example
+          set +a
+          export T2S_TEST_SEED_DEMO=1
+          uv run pytest tests/security tests/integration/security/test_query_cancellation.py tests/integration/security/test_db_errors.py -m integration -q
+      - if: always()
+        run: docker compose -f deployment/compose.yaml down --volumes

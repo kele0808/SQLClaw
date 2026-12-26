@@ -1,12 +1,13 @@
 import json
 from collections.abc import Mapping
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from pydantic import SecretStr
-from sqlalchemy import Engine, create_engine, make_url, select
+from sqlalchemy import Connection, Engine, create_engine, event, make_url, select
+from sqlalchemy.engine import ExecutionContext
 
 from tests.integration.conftest import REPO_ROOT, require_env
 from tests.integration.evaluation.compiler_checks import verify_windows_and_nested
@@ -157,7 +158,33 @@ def test_gold_roundtrip_and_changed_fingerprint(
         )
         checked = gateway.check(request)
         assert checked.explain.max_rows_product > 0
-        executed = gateway.execute(request)
+        identities: list[str] = []
+
+        def observe_session(
+            conn: Connection,
+            cursor: object,
+            statement: str,
+            parameters: object,
+            context: ExecutionContext,
+            executemany: bool,
+        ) -> None:
+            # Inspect the actual checkout immediately before the streaming
+            # SELECT. A separate engine could prove a different account works
+            # while missing a regression in Gateway's connection selection.
+            if context.execution_options.get("stream_results"):
+                with closing(conn.connection.cursor()) as probe:
+                    probe.execute("SELECT CURRENT_USER()")
+                    row = probe.fetchone()
+                    assert row is not None
+                    identities.append(row[0].split("@")[0])
+
+        tenant_engine = gateway.pools.engine(1001)
+        event.listen(tenant_engine, "before_cursor_execute", observe_session)
+        try:
+            executed = gateway.execute(request)
+        finally:
+            event.remove(tenant_engine, "before_cursor_execute", observe_session)
+        assert identities == ["t2s_t1001"]
         assert executed.row_count == 2 and executed.truncated and executed.audit_id > 0
         sensitive = ExecutionRequest(
             "SELECT phone FROM t_employee",
