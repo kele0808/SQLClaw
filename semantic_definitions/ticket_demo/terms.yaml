@@ -23,3 +23,8 @@ terms:
   - kind: metric
     ref: work_order_completion_rate
   default: work_order_completion_rate
+- term: 处理记录
+  candidates:
+  - kind: table
+    ref: t_work_process
+  default: t_work_process

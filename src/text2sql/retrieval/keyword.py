@@ -77,6 +77,11 @@ class _Dictionary:
                 self._add(entry, dim.name, dim.display_name, *dim.synonyms)
         for term in model.terms():
             self._add(_Entry("term", term.term), term.term)
+            # A table alias is retrieval evidence only. In particular, an
+            # existence condition does not imply a request to count records.
+            for candidate in term.candidates:
+                if candidate.kind == "table" and not stale.is_stale("TABLE", candidate.ref):
+                    self._add(_Entry("schema", candidate.ref), term.term)
         for table in bundle.snapshot.tables:
             if stale.is_stale("TABLE", table.name):
                 continue

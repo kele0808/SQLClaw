@@ -1,6 +1,8 @@
 dimension:
   name: employee
   display_name: 员工
+  # Role aliases recall the dimension. Join paths still determine its meaning.
+  synonyms: [创建人, 处理人]
   source:
     table: t_employee
     column: employee_name

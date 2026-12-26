@@ -91,3 +91,25 @@ def test_eight_candidates_make_room_for_verified_bridge(bundle: ReleaseBundle) -
     assert len(result.tables) == 8
     assert "t_work_order_tag" in result.tables
     assert "t_work_order_tag" not in result.ranked_tables
+
+
+def test_role_aliases_recall_employee_without_selecting_a_role(bundle: ReleaseBundle) -> None:
+    for name in ("处理人", "创建人"):
+        result = retrieve(
+            name + "的工单量", bundle, LIVE, tenant_key=None, session=Mock(spec=Session)
+        )
+        assert "employee" in result.dimensions
+        assert "t_employee" in result.ranked_tables
+        assert result.matched_text["employee"] == name
+
+
+def test_table_term_does_not_invent_a_count_metric(bundle: ReleaseBundle) -> None:
+    def lookup(stale: StaleSet) -> tuple[str, ...]:
+        result = retrieve(
+            "有处理记录的工单", bundle, stale, tenant_key=None, session=Mock(spec=Session)
+        )
+        assert "process_record_count" not in result.metrics
+        return result.ranked_tables
+
+    assert "t_work_process" in lookup(LIVE)
+    assert "t_work_process" not in lookup(StaleSet(frozenset({("TABLE", "t_work_process")})))
