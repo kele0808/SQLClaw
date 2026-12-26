@@ -28,7 +28,7 @@
 | I6 | 审计在返回结果**之前**写入；审计写入失败时不返回结果（`INTERNAL_ERROR`） | 07 §4.11 |
 | I7 | 用户无权看到的内容（`PII`/`SECRET` 字段的原值、其他租户的数据）不得进入模型上下文；可见性在检索内部生效（如值索引按租户检索），不是检索之后再过滤 | 08 §4.3/4.4、02 M10 |
 | I8 | 歧义可以在两个位置被发现：理解之前（术语、实体）和规划之后（`JOIN_ROLE`、候选分歧），两处都必须能转到澄清 | 08 §4.7 |
-| I9 | 兜底 SQL（`plan_mode = FALLBACK_SQL`）的结果一律带"非认证口径"标识，单独统计，不得自动导出为问答样例 | 08 顶部待定决策、08 §4.14 |
+| I9 | 兜底 SQL（`plan_mode = FALLBACK_SQL`）的结果一律带"非认证口径"标识，单独统计，不得自动导出为问答样例 | 08 已确认的隔离评测决策、08 §4.14 |
 
 ## 2. 名称映射（Baseline v1.0.x → 现有名称）
 
@@ -43,7 +43,7 @@
 | `awaiting_clarification` | `needs_clarification` |
 | `rejected` | `rejected` |
 | `abstained` | `failed` + `OUT_OF_COVERAGE`（2026-11-24，08 §4.5） |
-| `unsupported` | `failed` + `UNSUPPORTED_ON_VERSION` 等；或进入兜底（见 08 待定决策） |
+| `unsupported` | `failed` + `UNSUPPORTED_ON_VERSION` 等；产品越界返回 OUT_OF_COVERAGE，仅隔离合成评测可进入兜底（见 08 §4.8） |
 | `failed` | `failed` |
 | `timed_out` | `failed` + `TIMEOUT` / `AGENT_DEADLINE_EXCEEDED` |
 | `budget_exceeded` | `failed` + `LLM_BUDGET_EXCEEDED`（08 §4.2） |

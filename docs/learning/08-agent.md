@@ -1,6 +1,6 @@
-# 从一个问题到可重放的澄清
+# 从问题理解到可追溯的查询结果
 
-本页解释 [Spec 08](../specs/08-agent.md) 前半段的独立模块。当前 API 仍挂载 echo。下面的测试可直接验证检索、模型调用、规划投票、实体查找和澄清，不依赖公开模型服务。
+本页解释 [Spec 08](../specs/08-agent.md) 的独立模块。当前 API 仍挂载 echo。下面的测试可直接验证检索、模型调用、规划投票、实体查找、澄清、修复与结果解释，不依赖公开模型服务。
 
 ## 例子：本月按处理人统计工单量
 
@@ -65,3 +65,39 @@ uv run pytest -m integration tests/integration/semantic/test_release.py tests/in
 - [检索实测与复现脚本](../research/07-retrieval-baseline.md) 给出了前八名与桥表补入后两种分母相同的指标。
 - [HTTPX 超时文档](https://www.python-httpx.org/advanced/timeouts/) 和 [Python asyncio.timeout](https://docs.python.org/3.12/library/asyncio-task.html#timeouts) 说明分阶段超时与协程整体取消的区别。
 - [DAIL-SQL](https://arxiv.org/abs/2308.15363) 讨论上下文示例选择，[CHASE-SQL](https://arxiv.org/abs/2410.01943) 讨论多候选生成与选择。SQLClaw 使用经复核的 IR 样例与有限次结构投票，成本收益仍需真实运行验证。
+
+## 一条查询为什么会有多条审计记录
+
+考虑只召回工单表的问题。隔离评测的脚本模型首次生成了从派生表读取员工编号的语句。只看最外层 SELECT 看不到员工表。网关先用正常规则解析物理来源，再将结果与本题的允许表、允许边求差集。即使租户账号本身有权读取员工编号，超出本题范围仍会留下 EDGE_NOT_VERIFIED 记录。修复后的 COUNT(*) 又要完整检查一次，成功才出现第二条执行记录。
+
+[双版本用例](../../tests/integration/evaluation/fallback_checks.py) 还用同一关联 ID 发起一次独立的受限列查询，期望第三条记录为 PERMISSION_DENIED。这个请求没有触发修复。该用例曾发现默认过滤中残留了未召回表名。现在默认过滤、指标的锚点表与三级摘要都受检索范围约束。测试同时检查发给模型的首条请求和数据库中的审计记录，两处独立验证。
+
+产品遇到 Unsupported 就返回 OUT_OF_COVERAGE。普通 Gateway 也拒绝 FALLBACK_SQL，即便调用人自称评测用户。只有本地运行器创建的 [EvaluationGateway](../../src/text2sql/evaluation/fallback.py) 接受这类请求。它核对合成数据指纹、租户凭据、数据库位置、版本及 release 对象。评测结果始终标为未经认证，不能作为正式口径导出。
+
+## 修复如何停止
+
+| 现象 | 下一步 | 原因 |
+| --- | --- | --- |
+| 指标名不存在 | 有额度时提出一份新 IR 并重新编译 | 新草稿仍可能引用受限字段 |
+| 修复后加入 tenant_id 过滤 | 立即终止 | 租户由登录身份和数据库视图决定 |
+| 连接版本与发布快照不符 | 保留 VERSION_UNSUPPORTED | 改写 SQL 无法恢复版本一致性 |
+| 已通过校验，数据库报告字段消失 | 记录 EXECUTION_DRIFT | 只有在引用表范围内唯一命中才标字段，其他情况标相关表 |
+| 返回零行 | 给出 EMPTY_RESULT | 改写过滤条件可能改变问题含义 |
+
+[修复输入](../../src/text2sql/agent/repair.py) 去掉展示标签、说明、澄清选项和旧兜底信息。嵌套 IR 中识别到的实体标签若在其他字符串或规划诊断中再次出现，也会在编码前替换。原始用户问题仍作为独立数据区发送。语义修复共用一份额度，结构化 JSON 校验的重问另计。两者都消耗同一个查询的时间和 token 预算。
+
+## 阅读结果报告
+
+- 两位客户都叫“华东工贸”，客户键分别为 11 和 12。按名称检测重复会误报。校验器优先用客户键，键被脱敏时跳过这项判断。没有 IR 证据时，兜底结果不会擅自把文本列当成分组键。
+- 完成率为 1 时合法，Decimal 的 1.000000000000000001 已经越界。不能先转换成 float。偏移列通过引用中的 @ 前缀部分找到原始定义，按相同范围检查。零行和整列 NULL 分开处理。
+- 当 SQL 条件是 6 月 1 日零点至 7 月 1 日零点且不含结束时刻，中文显示为 6 月 1 日至 6 月 30 日。非零点的窗口保留时分秒。展示时不重新计算“本月”，避免历史查询跨月后发生变化。
+- IR 的血缘复用编译器记录。评测 SQL 则解析网关实际执行的语句。COUNT(*) 没有具体列叶子，需要沿 FROM 和 JOIN 展开所使用的关系，排除未被引用的 CTE。没有可信时间窗口时不推断日期。
+- 默认模板只说明维度、指标、行数和口径。可选解释任务默认关闭。单元测试仅用 FakeLLM 检查脱敏列排除、数值维度排除和统计量。开启前仍需项目的数据出域审查。
+
+### 复现与延伸阅读
+
+```bash
+uv run pytest -q tests/security/test_fallback.py tests/security/test_nl_injection.py tests/unit/agent/test_repair.py tests/unit/agent/test_results.py
+```
+
+[SQLGlot lineage 源码与接口](https://sqlglot.com/sqlglot/lineage.html) 展示了如何从投影追溯列依赖。[Scope 实现](https://sqlglot.com/sqlglot/optimizer/scope.html) 解释了 selected_sources 的选择范围。对照 [SQLGlot 仓库](https://github.com/tobymao/sqlglot) 阅读时以项目 uv.lock 锁定版本为准。Python 的 [Decimal 文档](https://docs.python.org/3/library/decimal.html) 给出了浮点转换对边界判断的影响。

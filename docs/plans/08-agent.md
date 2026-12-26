@@ -29,8 +29,8 @@
 ## 4　后续依赖和验收入口
 
 - [x] A3 在 retrieval/keyword.py、schema_summary.py 复用语义对象、STALE、租户值索引、可见注释和 Join Graph。验证最长匹配、来源、表族折叠与 top 8。用 acc_022 检查跨表召回，不把金标准放进提示词。
-- [ ] A4–A6 在 agent/nodes 和 clarify 下实现结构化理解、信号补采、实体确认与澄清。用 FakeLLM 固定首轮失败和后两轮同一哈希，验证补采上限、投票和澄清优先级。
-- [ ] A7–A10 绑定产品弃答与隔离评测入口、有限修复、结果校验和血缘。tests/security/test_nl_injection.py 验证恶意意图与权限错误绝不进入修复。
+- [x] A4–A6 在 agent 和 clarify 下实现结构化理解、信号补采、实体确认与澄清。用 FakeLLM 固定首轮失败和后两轮同一哈希，验证补采上限、投票和澄清优先级。
+- [x] A7–A10 绑定产品弃答与隔离评测入口、有限修复、结果校验和血缘。tests/security/test_nl_injection.py 验证恶意意图与权限错误绝不进入修复。
 - [ ] A11–A12 增加 migrations/versions/0008_agent.py、agent/store.py、graph.py、service.py 与 evaluation/predictors/agent.py。验证每次尝试追踪、结果不落库、续问重新鉴权和 50 题行为分母。产品路由交 Spec 09。
 
 ## 复核重点
@@ -117,3 +117,42 @@ uv build --wheel
 2. A8 限制修复次数，区分可修复规划失败、不可修复权限错误与需要标记 STALE 的漂移。调用前检查预算，修复后经网关重新验证。
 3. A9、A10 对实际返回列、空集、截断、指标范围和血缘给出说明，不把业务数据写进追踪。
 4. A11 接线时将 sample 和 clarify 包装为图节点，保持仅第一次理解采样。追踪表只持久化 Attempt 的安全字段。A12 再以 AgentPredictor 运行正式路由，不把本轮检索基线当作执行准确率。
+
+## 13　A7 与 A8 实施清单
+
+**边界**　评测执行对象由受信任的本地运行器创建。用户请求、模型 JSON、普通 CLI、历史状态都不能开启评测模式。每次模型 SQL 都从 Gateway.execute 进入，原始拒绝和修复尝试各自审计。禁止以 FixtureExecutor 执行模型输出。
+
+- [x] tests/security/test_fallback.py 先构造产品 Unsupported、伪造的 allowed_tables、生产配置和不匹配的租户。产品在调用模型前弃答，普通 Gateway 即使拿到 FALLBACK_SQL 也拒绝且留审计。检查测试使用的连接不接触生产数据。
+- [x] evaluation/fallback.py 将评测许可绑定到合成数据指纹、用户、租户连接、数据源、版本与 release。使用运行器的既有指纹，与同一 MySQL 实例上读取的夹具指纹比较，缺失或改变均失败。禁止从模型指定库名、账号、评测开关。
+- [x] agent/fallback.py 从当前检索前八名和已展开表重算允许表、边，排除 STALE。写入 FallbackInfo，提供三级摘要、目标版本、时间和默认过滤。产品入口缺少评测执行对象直接 OUT_OF_COVERAGE。
+- [x] 将表和边范围放在网关审计范围内检查。用现有已验证对象列表检查 CTE 和派生表，避免只检查最外层表名。网关拒绝的禁止、权限、超时和成本错误不得进入修复。
+- [x] agent/repair.py 对单题共享修复额度。只有全部可修复的 PlanFailed 触发 repair_ir，兜底 SQL 只按可重试的网关错误触发 repair_sql。成功后必须重新规划或经过完整网关。
+- [x] tests/integration/evaluation/test_runner.py 在两版真实夹具中分别验证正常兜底、越界后修复、产品拒绝、审计。测试仅使用脚本模型，合成数据运行不能证明模型路由质量。
+- [x] DB_UNKNOWN_TABLE 与 DB_UNKNOWN_COLUMN 使用净化后的对象及当前版本定位，写入 EXECUTION_DRIFT。干扰表评测不得修改真实元数据。失败后停止重试。
+- [x] 验证 `uv run pytest tests/security tests/unit/agent -q`、双版本集成、Ruff、mypy 和全量单元。文档记录审阅结论和取舍。
+
+## 14　A9 与 A10 结果契约实施计划
+
+**输入与信任边界**　只接收网关完成审计、截断和脱敏后的 ExecutionResult。编译器给出了有序列契约和时间窗口，不能让模型重猜。合成评测没有编译器契约，必须从 executed_sql 追溯物理表。结果检查不持有数据库连接、模型或修复额度，出现异常值不会再次执行查询。
+
+- [x] 在 tests/unit/agent/test_results.py 构造同名不同 ID 的分组、NULL、Decimal 边界与偏移指标。对照错误列顺序与空结果，确保先检查列契约，再判断空集。先运行单文件确认失败。
+- [x] execution/result_validator.py 按列位置匹配返回值，偏移引用去掉 @ 后缀再查定义。每个维度优先用稳定键去重，缺键用标签。仅从显式 IR 识别兜底分组，避免把任意文本列猜成维度。指标范围支持单侧界限，NULL 不按零处理。
+- [x] agent/lineage.py 覆盖派生表、CTE、UNION 与 COUNT(*)。对行计数沿实际使用的来源展开，避免将 CTE 别名或未引用的表计为物理来源。保留 release ID，不根据模型摘要臆造时间过滤。
+- [x] clarify/assumptions.py 从编译后的半开时间区间生成中文说明，保留偏移窗口并去重。测试无时间限制、兜底与默认过滤。解释只包含行数、展示名与时间信息，不推断趋势。
+- [x] 组合结果校验、血缘和解释。用双版本真实网关结果检查兜底警示及来源。模型解释默认关闭，显式开启时只提供未脱敏指标的统计量，禁止传入结果行、SQL 和问题文本。
+- [x] 运行静态检查、单元和集成测试。将可复现步骤、边界样例及未接入的工作流节点记入学习笔记。
+
+## 15　A11 的规划与执行节点
+
+**交付顺序**　先固定两个可独立测试的函数，后续由 LangGraph 绑定单题依赖。运行环境的数据库连接、网关和模型均由调用方持有，不放进 State。只有已选定、无需澄清的 IR 可以调用规划节点。执行节点接收 IR 的编译结果，不能从上次请求复制 SQL。
+
+- [x] tests/security/test_nl_injection.py 让模型产生修改数据的意图、带租户过滤的 IR 和修复后越权的 IR。断言停止在规划前或权限错误，修复调用不超过一次。对照未知指标改为合法指标的成功路径。
+- [x] agent/nodes/plan.py 从 compile_ir 开始，每次修复后重新完整编译。返回最新 IR 和结果，交给图决定澄清、弃答或执行。不能将修复后的 Unsupported 当成可执行计划。
+- [x] agent/nodes/execute.py 按 auto_execute 选择 check 或 execute。验证 dry run 不取数，编译 SQL 在 AST、对象、语义校验失败时报告内部错误。保留独立的权限、版本、STALE、成本与超时类别。
+- [x] 在已配置两版数据库的评测夹具验证编译、预检、真实执行与口径，使用独立 query_id 检查审计。持久化与图编排另行验证。
+
+### 15.1　检查记录
+
+- 第一次双版本联调发现未召回的员工表仍在默认过滤上下文中。限制默认规则后重新运行，派生表越界、正常修复与敏感列拒绝各留下独立审计。
+- 独立审阅发现版本不匹配仍允许模型修复、展示名可在 IR 的其他字段重复出现。先复现两例并补充干扰表保护，再修复。后续审阅补上非整日窗口和派生、窗口数值摘要用例。
+- `uv run pytest -q` 599 项通过。全量集成 151 项通过，之后补了节点预检和执行断言，两个版本单独复跑均通过。Ruff、mypy 与 wheel 构建通过。验证使用本地合成数据与脚本模型，不提供模型准确率或业务认证结论。

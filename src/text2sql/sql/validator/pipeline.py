@@ -26,6 +26,9 @@ class ExecutionRequest:
     plan_mode: Literal["IR", "FALLBACK_SQL"]
     query_id: str
     max_rows: int
+    # Trusted retrieval scope. Empty defaults deny every business object.
+    allowed_tables: frozenset[str] = frozenset()
+    allowed_edges: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

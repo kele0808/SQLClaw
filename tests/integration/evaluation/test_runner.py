@@ -11,7 +11,9 @@ from sqlalchemy import Connection, Engine, create_engine, event, make_url, selec
 from sqlalchemy.engine import ExecutionContext
 
 from tests.integration.conftest import REPO_ROOT, require_env
+from tests.integration.evaluation.agent_checks import verify_compiled_execution
 from tests.integration.evaluation.compiler_checks import verify_windows_and_nested
+from tests.integration.evaluation.fallback_checks import verify_fallback
 from text2sql.agent.entities import EntityResolver
 from text2sql.agent.understanding import EntityMention
 from text2sql.core.config import get_settings
@@ -149,8 +151,10 @@ def test_gold_roundtrip_and_changed_fingerprint(
             database="t2s_business",  # noqa: S106 - synthetic local account
         ).render_as_string(hide_password=False)
     )
+    verify_fallback(bundle)
     gateway = Gateway(settings)
     try:
+        verify_compiled_execution(bundle, gateway)
         request = ExecutionRequest(
             "SELECT id FROM t_work_order ORDER BY id",
             Principal(1, "fixture", 1001, "analyst"),

@@ -8,8 +8,10 @@ from typing import Any, Literal
 from sqlalchemy.exc import SQLAlchemyError
 
 from text2sql.core.config import Settings
+from text2sql.db.system import session_scope
 from text2sql.execution.connection_pool import TenantPools
 from text2sql.execution.cost_checker import CostChecker
+from text2sql.execution.drift import record_drift
 from text2sql.execution.errors import GatewayError, classify_db_error, sanitize_db_error
 from text2sql.execution.explain import ExplainSummary, check_cost
 from text2sql.execution.result_masking import mask_rows
@@ -80,6 +82,12 @@ class Gateway:
             raise RuntimeError("unexpected gateway result")
         return result
 
+    def _validate(self, req: ExecutionRequest) -> ValidatedSql:
+        """Only the isolated evaluation gateway may admit model SQL."""
+        if req.plan_mode != "IR":
+            raise GatewayError("PERMISSION_DENIED", "PERMISSION", "产品通道仅接受结构化查询")
+        return validate_sql(req, self.settings)
+
     def _run(
         self, req: ExecutionRequest, action: Literal["CHECK", "EXECUTE"]
     ) -> CheckResult | ExecutionResult:
@@ -97,7 +105,7 @@ class Gateway:
             # redirect the trusted cost account by supplying another bundle.
             if req.bundle.datasource_id != self.settings.datasource_id:
                 raise GatewayError("PERMISSION_DENIED", "PERMISSION", "数据源不匹配")
-            checked = validate_sql(req, self.settings)
+            checked = self._validate(req)
             acquired = self.slots.acquire(timeout=2)
             if not acquired:
                 raise GatewayError("TOO_BUSY", "EXECUTION", "查询繁忙")
@@ -167,6 +175,11 @@ class Gateway:
             truncated=truncated,
         )
         if error:
+            # Commit drift independently of the request transaction. Only
+            # post-validation server failures can invalidate catalog objects.
+            if checked and error.category in {"DB_UNKNOWN_TABLE", "DB_UNKNOWN_COLUMN"}:
+                with session_scope() as session:
+                    record_drift(session, req.bundle, checked.tables, error)
             raise error
         if checked is None or summary is None:
             raise RuntimeError("missing validated query")

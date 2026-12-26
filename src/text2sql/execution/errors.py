@@ -49,6 +49,7 @@ _NON_RETRYABLE = frozenset(
         "MULTI_STATEMENT",
         "LOCKING_READ",
         "SELECT_INTO",
+        "VERSION_UNSUPPORTED",
         "STALE_OBJECT",
         "DB_UNKNOWN_TABLE",
         "DB_UNKNOWN_COLUMN",

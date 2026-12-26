@@ -24,6 +24,24 @@ def _public_columns(ctx: CompileContext) -> set[str]:
     return keys
 
 
+def public_defaults(ctx: CompileContext, tables: set[str], columns: set[str] | None = None) -> str:
+    """Scope default rules just as strictly as the schema summary."""
+    if columns is None:
+        columns = _public_columns(ctx)
+    defaults = ctx.bundle.semantic.defaults
+    safe_filters = {
+        table: tuple(
+            f
+            for f in filters
+            if (f.table or table) in tables and f"{f.table or table}.{f.column}" in columns
+        )
+        for table, filters in defaults.default_filters.items()
+        if table in tables
+    }
+    defaults = defaults.model_copy(update={"default_filters": safe_filters})
+    return defaults.model_dump_json()
+
+
 def understanding_sections(
     ctx: CompileContext, result: RetrievalResult, index: int
 ) -> dict[str, str]:
@@ -85,19 +103,12 @@ def understanding_sections(
         for term in model.terms()
         if all(c.ref in allowed[c.kind] for c in term.candidates)
     ]
-    defaults = model.defaults
-    safe_filters = {
-        table: tuple(f for f in filters if f"{f.table or table}.{f.column}" in columns)
-        for table, filters in defaults.default_filters.items()
-        if table in allowed["table"]
-    }
-    defaults = defaults.model_copy(update={"default_filters": safe_filters})
     sections = {
         "as_of": ctx.as_of.isoformat(),
         "catalog": _json(
             {"metrics": metric_data, "dimensions": dimension_data, "terms": terms, "enums": enums}
         ),
-        "defaults": defaults.model_dump_json(),
+        "defaults": public_defaults(ctx, allowed["table"], columns),
     }
     examples = {e.id: e for e in model.examples(ctx.stale)}
     selected = [
