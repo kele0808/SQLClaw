@@ -12,7 +12,7 @@
 | Spec 06 | [IR 与编译](06-ir-compiler.md) | 规划、生成与执行结果验收 |
 | Spec 07 | [执行网关](07-gateway.md) | 已有实现、成本修订与剩余验收 |
 | Spec 07 验收 | [取消与身份](2026-12-21-gateway-acceptance.md)、[策略与数据库矩阵](2026-12-26-gateway-matrix.md) | 双版本权限、超时、连接身份及错误净化 |
-| Spec 08 前置决策 | [兜底证据](../research/06-fallback-evidence.md) | 结构化表达缺口与模型实测指标分开统计 |
+| Spec 08 | [Agent 实施计划](08-agent.md)、[兜底证据](../research/06-fallback-evidence.md) | 已确认产品弃答，隔离评测可用受控 SQL。理解与澄清模块开发中 |
 | 本次维护 | [文档和注释恢复](2026-12-21-documentation-recovery.md) | 本轮按 Superpowers 执行的任务 |
 
 ## 如何使用 checklist

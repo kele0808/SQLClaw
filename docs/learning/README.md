@@ -17,3 +17,4 @@
 | 05 | [从业务口径到可复现的候选版本](05-semantic-releases.md) | `src/text2sql/semantic/`、`src/text2sql/release/` |
 | 06 | [查询表示、日历与派生算式](06-query-ir.md) | `src/text2sql/planner/`、`src/text2sql/sql/` |
 | 07 | [SQL 网关与执行证据](07-gateway.md) | `src/text2sql/sql/validator/`、`src/text2sql/execution/` |
+| 08 | [从问题到澄清](08-agent.md) | `src/text2sql/llm/`、`retrieval/`、`agent/`、`clarify/` |

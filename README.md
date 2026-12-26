@@ -44,6 +44,7 @@ Look for `1 passed`. Run `uv run pytest` for the rest of the unit suite.
 | [Semantics](src/text2sql/semantic/) | Validate metrics and dimensions, then build immutable candidate releases. | Implemented, synthetic demo roles |
 | [Planning](docs/specs/06-ir-compiler.md) | Parse Query IR, resolve calendar ranges and compile structured queries. | Implemented for the gold IR evaluator |
 | [Execution](docs/specs/07-gateway.md) | Validate SQL and apply read-only access, timeouts and row limits. | Tested on MySQL 5.7 and 8.0 with [synthetic fixtures](tests/security/) |
+| [Understanding](docs/learning/08-agent.md) | Retrieve context, vote on plans, confirm entities and build clarification edits. | Tested as modules. The HTTP endpoint still echoes input. |
 
 <details>
 <summary>Run the API and database integration tests</summary>

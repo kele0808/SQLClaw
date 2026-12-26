@@ -14,6 +14,7 @@
 | [04-architecture-baseline-v1.0.3.md](04-architecture-baseline-v1.0.3.md) | 2026-11-24 | 《SQLClaw Architecture Baseline》v1.0.3 原文存档（目标架构参考，非现行规格）；开头附 §0–§20 章节对照表和原文已知问题 | 不直接生效；采纳结论见 03 |
 | [05-reliability-evaluation.md](05-reliability-evaluation.md) | 2026-12-15 | 多实例评测、业务规则漂移与可复现研究基线 | 架构 §24.1 与各 Spec 评审建议，待确认 |
 | [06-fallback-evidence.md](06-fallback-evidence.md) | 2026-12-26 | 44 道作答题的结构化覆盖、跨表缺口与兜底指标分母 | Spec 08 决策输入，真实模型结果待测 |
+| [07-retrieval-baseline.md](07-retrieval-baseline.md) | 2026-12-26 | 单轮草稿题的原始表排名与关联扩展实测 | 开发集诊断，未评测模型 |
 
 ## 难题
 

@@ -44,6 +44,7 @@ uv run pytest -q tests/unit/metadata/test_collector_build.py -k indexes_grouped
 | [语义层](src/text2sql/semantic/) | 校验指标与维度，构建不可变的候选版本。 | 已实现，使用合成演示角色 |
 | [规划](docs/specs/06-ir-compiler.md) | 解析 Query IR、处理日历范围并编译查询。 | 已接入 `gold_ir` 评测 |
 | [执行](docs/specs/07-gateway.md) | 校验 SQL，限制访问权限、执行时间和结果行数。 | 已在两版 MySQL 验证[合成用例](docs/learning/07-gateway.md) |
+| [理解与澄清](docs/learning/08-agent.md) | 检索、结构化候选投票、网关确认实体与澄清编辑。 | 独立模块已测试，HTTP 仍为 echo |
 
 <details>
 <summary>启动 API 并运行数据库集成测试</summary>
