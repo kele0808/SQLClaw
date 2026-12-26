@@ -68,9 +68,49 @@ uv run pytest -m integration -q tests/integration/evaluation/test_runner.py
 
 当成本检查返回 TENANT_NOT_CONFIGURED，核对成本 URL 是否配置、租户映射是否存在、两者是否同实例且不同账号。DB_PERMISSION_DENIED 需要 DBA 核对底层只读表和视图权限。VERSION_UNSUPPORTED 需要同步连接与 release 的实际版本。COST_EXCEEDED 由用户缩小查询范围，不能在请求内自动放宽阈值。
 
-计划的未完成验收见 `docs/plans/07-gateway.md`。共享数据源跨进程并发、独立成本账号慢 EXPLAIN 的数据库级取消观测和业务审核分别需要自己的证据。
+计划的未完成验收见 `docs/plans/07-gateway.md`。共享数据源跨进程并发和业务审核分别需要自己的证据。
 
 
 ## HTTP 依赖验收
 
 `tests/integration/security/test_http_auth.py` 用测试路由调用生产 `get_principal`、`require_role` 和错误处理器，Key 通过真实 PostgreSQL 事务创建。测试依次覆盖缺失或错误 Bearer、格式正确但不存在的 Key、analyst 的管理访问拒绝、admin 成功访问，以及禁用 Key 后的下一次请求立即拒绝。测试路由不构成产品 API，Spec 09 负责实际业务路由的依赖接入。
+
+## 怎样读安全矩阵
+
+[用例清单](../../tests/security/bypass_cases.yaml)把 SQL 输入和两层预期放在一起。比如显式写出本租户的库名，网关会拒绝，因为库的选择来自已认证身份。但同一条 SQL 在本租户账号上可读，此时应该观察到唯一的 tenant_id。把这类语句要求为数据库报错，反而无法验证视图过滤。
+
+| 层次 | 运行方式 | 最容易误读的地方 |
+| --- | --- | --- |
+| AST | 42 条语法回归直接调用 parse_query | 不加载语义模型，无法证明角色权限生效 |
+| 策略 | 43 条输入各走 IR 和 FALLBACK_SQL 两次，另有 3 条允许样例 | 同一输入的两种来源共享策略，不能算成 86 个不同问题 |
+| 数据库 | 两版各 14 条只读探针，连接先自检当前库、登录用户和本租户可读性 | 5.7 仅两条 CTE 期望 1064，其余拒绝必须为 1044 或 1142 |
+| 产品执行连接 | 在 Gateway.execute 的流式 SELECT 前用同一连接查询 CURRENT_USER() | 单独创建一个正确账号的引擎，不能证明网关选对了引擎 |
+
+每版数据库各有 2 条 NO_FOREIGN_ROWS，使用 DISTINCT 读取实际视图。空结果也会失败。其余 29 条 NOT_APPLICABLE 不发往数据库，例如文件、耗时函数和字段权限由应用层负责。新增规则时先确定数据库能否独立保证该性质，再决定是否增加只读探针。
+
+## 为什么在释放锁前检查线程
+
+EXPLAIN 可能根本不执行投影中的表达式。为制造稳定的等待，测试先用正常租户查询完成一次计划检查，再让独立测试连接持有合成工单表的写锁。后台线程调用原有 CostChecker，观察连接按账号、租户库和 EXPLAIN 文本记录线程号。超时后锁仍在，此时检查原线程已无活动查询，才能排除释放锁导致语句自行完成的可能。最后释放锁，再次检查同一请求，确认连接池可恢复。
+
+测试的四秒预算给 CI 调度留出观察时间，不改变服务默认值。该用例只能运行在可重建的演示库，不能和重建表的 seed 并行。观察权限只给测试管理员，成本账号无需读取其他账号的进程。
+
+## 错误净化如何验证
+
+普通 SELECT 的类型转换可能只有警告。测试因此在独立连接中创建临时表，用严格模式触发日期和整数转换错误。先检查 1292、1366 的原始驱动消息确实带有合成值，再逐字比较 safe_detail。1054 则使用快照已登记但临时表缺失的 id，确认保留可公开的字段名并丢弃驱动上下文。关闭私有引擎后临时表和会话配置一起消失。
+
+## 复现与参考
+
+先运行无数据库的 `uv run pytest tests/security -q`。下列命令会重建两个 MySQL 演示库，仅在一次性 Compose 环境执行。
+
+```bash
+docker compose -f deployment/compose.yaml up -d --wait
+set -a
+source .env.example
+set +a
+export T2S_TEST_SEED_DEMO=1
+uv run pytest tests/security tests/integration/security/test_query_cancellation.py tests/integration/security/test_db_errors.py -m integration -q
+```
+
+- [MySQL 8.0 的 KILL 语义](https://dev.mysql.com/doc/refman/8.0/en/kill.html)说明终止语句与关闭整个连接的区别。
+- [MySQL 5.7 的视图权限](https://dev.mysql.com/doc/refman/5.7/en/create-view.html)解释 DEFINER 上下文和访问视图所需权限。
+- [SQLAlchemy before_cursor_execute](https://docs.sqlalchemy.org/en/20/core/events.html#sqlalchemy.events.ConnectionEvents.before_cursor_execute)用于在测试中观察真实 checkout，监听器在 finally 中移除。

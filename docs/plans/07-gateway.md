@@ -89,7 +89,7 @@
 - Produces `validate_sql(req: ExecutionRequest, settings: Settings) -> ValidatedSql`。
 - `ValidatedSql` 包含 SQL、基表集合、用到的边 ID、`pii_projections` 输出序号映射。
 
-- [ ] Step 1 验证现有 42 条语法绕过测试覆盖写入、系统变量、多语句、系统库、危险函数、锁和可执行注释。
+- [x] Step 1 验证现有 42 条语法绕过测试覆盖写入、系统变量、多语句、系统库、危险函数、锁和可执行注释。
 - [ ] Step 2 新增规则时先写拒绝用例及合法邻近用例，观察预期 GatewayError 的 category 和 stage。
 - [ ] Step 3 在作用域上解析列来源，列对整体匹配边。聚合派生表仅以真实完整分组列证明唯一。
 - [ ] Step 4 扇出中 COUNT DISTINCT 需匹配单列主键，SUM/AVG 需符合末端粒度。PII 保持裸列投影或受允许的单列计数。
@@ -130,7 +130,7 @@
 - Produces `TenantPools.run(conn, tenant, timeout, work) -> T`，超时抛 TIMEOUT。
 - Produces `mask_rows(rows, pii_projections) -> tuple[tuple[Any, ...], ...]`。
 
-- [ ] Step 1 取消用例先验证完成工作不会被迟到 KILL 影响，再验证超时发送 `KILL QUERY 42`，随后连接 invalidate。
+- [x] Step 1 取消用例先验证完成工作不会被迟到 KILL 影响，再验证超时发送 `KILL QUERY 42`，随后连接 invalidate。
 - [ ] Step 2 解释并保留 timer.cancel、timer.join、invalidate 的顺序，取消回收不得在池复用后继续进行。
 - [ ] Step 3 脱敏断言 PHONE 的 `13800001234` 变为 `138****1234`，EMAIL 的 `alice@example.com` 变为 `a***@example.com`，NULL 保持 NULL，源行不变。
 - [ ] Step 4 运行 `uv run pytest -q tests/unit/sql/test_cancellation.py tests/unit/sql/test_masking.py`，预期 PASS。
@@ -158,9 +158,9 @@
 
 ## 待补充的验收与已知限制
 
-- 已补齐成功后的迟到回调、取消回调执行中的连接归还竞态，以及两版 MySQL 真实 SLEEP 查询取消、PROCESSLIST 和连接恢复。独立成本账号执行慢 EXPLAIN 的数据库级取消观测仍可继续扩展。
+- 已补齐成功后的迟到回调、取消回调执行中的连接归还竞态，以及两版 MySQL 真实 SLEEP 查询取消、PROCESSLIST 和连接恢复。独立成本账号的 EXPLAIN 等待、取消和连接恢复也已在两版实测。
 - 已通过测试路由覆盖生产 FastAPI get_principal、require_role 与错误处理器，包含格式错误、格式正确但未知的 Key、401/403、admin 成功访问和禁用即时生效。Spec 09 仍需在实际产品路由上接入这些依赖。
-- 语法绕过集和数据库隔离分别有测试，尚需把 4.12 所有类别的数据库层预期整理成独立安全验收矩阵。
+- §4.12 的 17 个 SQL 类别已进入[双层验收矩阵](2026-12-26-gateway-matrix.md)。自然语言注入归 Spec 08。
 - 每进程 Semaphore 不保证跨进程全局并发上限。
 - 独立成本账号具有底层只读权限，生产部署必须由运维配置、隔离凭据并控制调用方。
 
