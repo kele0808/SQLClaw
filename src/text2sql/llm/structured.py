@@ -42,7 +42,7 @@ def call_structured[T: BaseModel](
             )
         budget = getattr(provider, "budget", None)
         if isinstance(budget, QueryBudget):
-            budget.attempts[-1].error_category = LLM_OUTPUT_INVALID
+            budget.mark_invalid()
             if budget.remaining() < budget.timeout:
                 break
         if index == 0:

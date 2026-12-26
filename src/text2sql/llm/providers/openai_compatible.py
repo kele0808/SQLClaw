@@ -91,50 +91,48 @@ class OpenAICompatibleProvider:
     def complete(self, request: LLMRequest) -> LLMResponse:
         budget = self.budget
         for index in range(2):
-            budget.check(request)
-            started = budget.clock()
-            response = None
-            # Do not chain vendor exceptions into client-visible errors.
-            with suppress(httpx.TransportError, TimeoutError):
-                response = asyncio.run(self._send(request))
-            elapsed = int((budget.clock() - started) * 1000)
-            code = LLM_UNAVAILABLE
-            delay: float | None = None
-            usage = None
-            if response is not None:
-                # Some servers bill failed generations. Reconcile reported
-                # usage before deciding whether a second dispatch can fit.
-                with suppress(ValueError, KeyError, TypeError):
-                    body = response.json()
-                    usage = _Usage.model_validate(body["usage"])
-            if response is None or response.is_server_error:
-                delay = 0
-            elif response.status_code == 429:
-                code = LLM_RATE_LIMITED
-                delay = _retry_after(response.headers.get("Retry-After"))
-            elif response.is_success and usage is not None:
-                try:
-                    completion = LLMResponse(
-                        text=body["choices"][0]["message"]["content"],
-                        model=body["model"],
-                        input_tokens=usage.prompt_tokens,
-                        output_tokens=usage.completion_tokens,
-                        latency_ms=elapsed,
-                    )
-                except (KeyError, IndexError, TypeError, ValueError):
-                    # A malformed envelope has no trustworthy accounting.
-                    # Never treat missing usage as a free successful request.
-                    pass
-                else:
-                    return budget.record(request, completion)
-            attempt = Attempt(request.task, elapsed, error_category=code)
-            if usage is not None:
-                attempt.input_tokens = usage.prompt_tokens
-                attempt.output_tokens = usage.completion_tokens
-                budget.used += usage.prompt_tokens + usage.completion_tokens
-            budget.attempts.append(attempt)
-            if budget.used >= budget.limit:
-                raise AppError(LLM_BUDGET_EXCEEDED, "模型用量已耗尽", 422)
+            with budget.reserve(request):
+                started = budget.clock()
+                response = None
+                # Do not chain vendor exceptions into client-visible errors.
+                with suppress(httpx.TransportError, TimeoutError):
+                    response = asyncio.run(self._send(request))
+                elapsed = int((budget.clock() - started) * 1000)
+                code = LLM_UNAVAILABLE
+                delay: float | None = None
+                usage = None
+                if response is not None:
+                    # Some servers bill failed generations. Reconcile reported
+                    # usage before deciding whether a second dispatch can fit.
+                    with suppress(ValueError, KeyError, TypeError):
+                        body = response.json()
+                        usage = _Usage.model_validate(body["usage"])
+                if response is None or response.is_server_error:
+                    delay = 0
+                elif response.status_code == 429:
+                    code = LLM_RATE_LIMITED
+                    delay = _retry_after(response.headers.get("Retry-After"))
+                elif response.is_success and usage is not None:
+                    try:
+                        completion = LLMResponse(
+                            text=body["choices"][0]["message"]["content"],
+                            model=body["model"],
+                            input_tokens=usage.prompt_tokens,
+                            output_tokens=usage.completion_tokens,
+                            latency_ms=elapsed,
+                        )
+                    except (KeyError, IndexError, TypeError, ValueError):
+                        # A malformed envelope has no trustworthy accounting.
+                        # Never treat missing usage as a free successful request.
+                        pass
+                    else:
+                        return budget.record(request, completion)
+                attempt = Attempt(request.task, elapsed, error_category=code)
+                if usage is not None:
+                    attempt.input_tokens = usage.prompt_tokens
+                    attempt.output_tokens = usage.completion_tokens
+                if budget.account(attempt) >= budget.limit:
+                    raise AppError(LLM_BUDGET_EXCEEDED, "模型用量已耗尽", 422)
             if index or delay is None or delay + budget.timeout > budget.remaining():
                 break
             if delay:

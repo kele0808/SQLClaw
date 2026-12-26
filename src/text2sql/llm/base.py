@@ -1,7 +1,9 @@
 """One provider instance per query, including all candidates and repairs."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
+from threading import Lock, local
 from time import monotonic
 from typing import Any, Literal, Protocol
 
@@ -11,6 +13,7 @@ from text2sql.core.config import Settings
 from text2sql.core.errors import (
     AGENT_DEADLINE_EXCEEDED,
     LLM_BUDGET_EXCEEDED,
+    LLM_OUTPUT_INVALID,
     OUT_OF_COVERAGE,
     AppError,
 )
@@ -51,7 +54,7 @@ class Attempt:
 
 
 class QueryBudget:
-    """Sequential calls share a monotonic deadline and reported usage."""
+    """Concurrent candidates share a monotonic deadline and reported usage."""
 
     def __init__(
         self,
@@ -73,12 +76,34 @@ class QueryBudget:
         self.timeout = settings.llm_timeout_s
         self.limit = settings.llm_max_tokens_per_query
         self.used = 0
+        self._reserved = 0
+        self._lock = Lock()
+        self._worker = local()
         self.attempts: list[Attempt] = []
 
     def remaining(self) -> float:
         return self.deadline - self.clock()
 
-    def check(self, request: LLMRequest) -> None:
+    def fits(self, tokens: int) -> bool:
+        with self._lock:
+            return self.used + self._reserved + tokens <= self.limit
+
+    @contextmanager
+    def reserve(self, request: LLMRequest) -> Iterator[None]:
+        # Only the admission decision is serialized. A slow model must not
+        # prevent peers from checking their own deadline or recording usage.
+        with self._lock:
+            self._check(request)
+            self._reserved += request.max_output_tokens
+            self._worker.reservation = request.max_output_tokens
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._reserved -= self._worker.reservation
+                self._worker.reservation = 0
+
+    def _check(self, request: LLMRequest) -> None:
         # Model intent never grants access to the evaluation-only SQL tasks.
         if request.task in ("fallback_sql", "repair_sql") and not self._allow_sql:
             raise AppError(OUT_OF_COVERAGE, "当前结构化查询无法表达该问题", 422)
@@ -86,16 +111,29 @@ class QueryBudget:
             raise AppError(AGENT_DEADLINE_EXCEEDED, "查询已超时", 504)
         # Input usage is known only after completion. Reserve the maximum
         # requested output now and reconcile actual usage before returning.
-        if self.used + request.max_output_tokens > self.limit:
+        if self.used + self._reserved + request.max_output_tokens > self.limit:
             raise AppError(LLM_BUDGET_EXCEEDED, "模型用量超过本题预算", 422)
+
+    def account(self, attempt: Attempt) -> int:
+        with self._lock:
+            # Replace this worker's reservation and charge the actual usage
+            # atomically, so peers never see both amounts counted together.
+            self._reserved -= self._worker.reservation
+            self._worker.reservation = 0
+            self.attempts.append(attempt)
+            self.used += (attempt.input_tokens or 0) + (attempt.output_tokens or 0)
+            self._worker.latest = attempt
+            return self.used
+
+    def mark_invalid(self) -> None:
+        # Another worker may have finished since our response arrived.
+        self._worker.latest.error_category = LLM_OUTPUT_INVALID
 
     def record(self, request: LLMRequest, response: LLMResponse) -> LLMResponse:
         attempt = Attempt(
             request.task, response.latency_ms, response.input_tokens, response.output_tokens
         )
-        self.attempts.append(attempt)
-        self.used += response.input_tokens + response.output_tokens
-        if self.used > self.limit:
+        if self.account(attempt) > self.limit:
             attempt.error_category = LLM_BUDGET_EXCEEDED
             raise AppError(LLM_BUDGET_EXCEEDED, "模型用量超过本题预算", 422)
         if self.remaining() <= 0:

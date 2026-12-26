@@ -43,7 +43,7 @@ class _Entry:
     code: int | str | None = None
 
 
-def _available(model: SemanticModel, stale: StaleSet, key: Key) -> bool:
+def semantic_available(model: SemanticModel, stale: StaleSet, key: Key) -> bool:
     for kind, name in (key, *model.dependencies().get(key, ())):
         if stale.is_stale(kind, name):
             return False
@@ -65,12 +65,12 @@ class _Dictionary:
         self.enum_codes: dict[tuple[str, str], _Entry] = {}
         model = bundle.semantic
         for metric in model.metrics():
-            if _available(model, stale, ("METRIC", metric.name)):
+            if semantic_available(model, stale, ("METRIC", metric.name)):
                 entry = _Entry("metric", metric.name)
                 self.anchors[entry] = model.anchor_table(metric.name)
                 self._add(entry, metric.name, metric.display_name, *metric.synonyms)
         for dim in model.dimensions():
-            if _available(model, stale, ("DIMENSION", dim.name)):
+            if semantic_available(model, stale, ("DIMENSION", dim.name)):
                 entry = _Entry("dimension", dim.name)
                 self.anchors[entry] = dim.source.table
                 self.dimensions[f"{dim.source.table}.{dim.source.column}"].append(entry)

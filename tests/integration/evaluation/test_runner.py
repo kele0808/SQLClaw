@@ -1,6 +1,7 @@
 import json
 from collections.abc import Mapping
 from contextlib import ExitStack, closing
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +12,8 @@ from sqlalchemy.engine import ExecutionContext
 
 from tests.integration.conftest import REPO_ROOT, require_env
 from tests.integration.evaluation.compiler_checks import verify_windows_and_nested
+from text2sql.agent.entities import EntityResolver
+from text2sql.agent.understanding import EntityMention
 from text2sql.core.config import get_settings
 from text2sql.db.system import session_scope
 from text2sql.evaluation.dataset import Target
@@ -24,6 +27,7 @@ from text2sql.evaluation.synthetic.seed import tenant_url
 from text2sql.metadata.catalog.repository import save_snapshot
 from text2sql.metadata.collector.mysql import collect_snapshot
 from text2sql.metadata.release import create_release
+from text2sql.planner.context import CompileContext
 from text2sql.release.builder import build_candidate_release
 from text2sql.release.bundle import load_bundle
 
@@ -186,6 +190,27 @@ def test_gold_roundtrip_and_changed_fingerprint(
             event.remove(tenant_engine, "before_cursor_execute", observe_session)
         assert identities == ["t2s_t1001"]
         assert executed.row_count == 2 and executed.truncated and executed.audit_id > 0
+        # Both names originate in the synthetic fixture. The gateway must
+        # confirm duplicates before any candidate can use a customer key.
+        with session_scope() as session:
+            customers = EntityResolver(
+                CompileContext(bundle, request.stale, date(2026, 6, 30), 100),
+                session,
+                gateway,
+                request.principal,
+                "fixture-entities",
+                "华东精密有限公司、示例企业002、未登记企业",
+            )
+            unique = customers.lookup(EntityMention(dimension="customer", text="华东精密有限公司"))
+            assert len(unique) == 1 and unique[0].label == "华东精密有限公司"
+            duplicate = customers.lookup(EntityMention(dimension="customer", text="示例企业002"))
+            assert len(duplicate) == 2 and duplicate[0].key != duplicate[1].key
+            from text2sql.core.errors import AppError
+
+            with pytest.raises(AppError) as missing:
+                customers.lookup(EntityMention(dimension="customer", text="未登记企业"))
+            assert missing.value.code == "NOT_FOUND"
+
         sensitive = ExecutionRequest(
             "SELECT phone FROM t_employee",
             Principal(1, "fixture", 1001, "pii_viewer"),

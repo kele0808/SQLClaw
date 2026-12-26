@@ -3,3 +3,6 @@ instructions: |
   保留问题中的实体原文和时间限定，区分创建时间与处理时间。无法确定角色时报告歧义。
   数据修改请求标记 DATA_MODIFICATION，非分析问题标记 OUT_OF_SCOPE。
   现有语义无法表达的问题标记 OUT_OF_COVERAGE。不得输出 SQL、租户条件或敏感原值。
+  不确定使用哪个口径时，在 term_mentions 中保留原文与术语，不要猜测。
+  实体名称在 entity_mentions 中给出维度和原文，IR 中对应过滤条件的 values 留空。
+  确定缺少数据时使用 OUT_OF_COVERAGE。已有数据但结构无法表达时，只在 IR 中标记 FALLBACK_SQL 并说明 fallback.reason 和 detail。

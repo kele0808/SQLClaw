@@ -93,3 +93,33 @@ def test_script_exhaustion_is_task_local() -> None:
     assert caught.value.code == "LLM_UNAVAILABLE"
     assert provider.complete(request.model_copy(update={"task": "explain"})).text == "ok"
     assert provider.budget.attempts[0].error_category == "LLM_UNAVAILABLE"
+
+
+def test_parallel_calls_reserve_output_before_dispatch() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from text2sql.llm.base import LLMRequest
+    from text2sql.llm.providers.fake import FakeLLM
+
+    started, release = Event(), Event()
+
+    def blocked(request: LLMRequest) -> str:
+        started.set()
+        assert release.wait(3)
+        return "ok"
+
+    settings = get_settings().model_copy(update={"llm_max_tokens_per_query": 10})
+    provider = FakeLLM({"understand": blocked, "explain": ["ok"]}, settings=settings)
+    request = LLMRequest(task="understand", messages=[], max_output_tokens=6)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(provider.complete, request)
+        try:
+            assert started.wait(2)
+            with pytest.raises(AppError) as error:
+                provider.complete(request.model_copy(update={"task": "explain"}))
+            assert error.value.code == "LLM_BUDGET_EXCEEDED"
+        finally:
+            release.set()
+        assert future.result().text == "ok"
+    assert provider.complete(request.model_copy(update={"task": "explain"})).text == "ok"
