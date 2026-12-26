@@ -5,27 +5,16 @@
 - 日期：2026-11-20
 - 修订记录：
   - 2026-11-22：采纳大 Schema 调研（`docs/research/01-text2sql-sota.md` 建议 1～4）。A3 检索增加值索引命中、问答样例召回、表排序与命中来源（供 Spec 03 分阶段指标），一级摘要按表族折叠（4.4）；A4 用样例做 few-shot，并生成 k 个 IR 候选、规划后按 `canonical_ir_hash` 投票（4.5）；A5 先查 Spec 02 值索引再经网关确认（4.6）；A6 增加"候选分歧"来源（4.7）；状态、持久化、`AgentPredictor` 相应扩展；新增 CLI `export-example`。以上均属 **MVP**（第 5 周）。依赖 Spec 02 M9/M10、Spec 05 S9、Spec 06 `canonical_ir_hash`。
-  - 2026-11-24：采纳 Architecture Baseline 审阅结论（`docs/research/03-architecture-baseline-review.md`、`docs/specs/00-contracts.md`）。`understanding_samples` 默认改为 1，只在质量信号触发时补采候选（4.1、4.5）；LLM 错误分类：429 按 `Retry-After`、剩余时限不足不重试、单题 token 上限 `llm_max_tokens_per_query`（4.1、4.2）；修复次数统一为"结构重问 1 次 + 修复 1 次"（`max_repair_attempts` 默认 2 → 1，4.9）；理解意图增加 `OUT_OF_COVERAGE`（弃答，4.5）；写明规划后发现的歧义同样转澄清（4.7）与多轮续问规则（4.12）；响应增加 `certified`，写明 `sql` 字段是实际执行语句、受限的回答内容（4.14）。**新增顶部待定决策：兜底通道去留，写本 Spec 的 implementation plan 之前必须先定。**
+  - 2026-11-24：采纳 Architecture Baseline 审阅结论（`docs/research/03-architecture-baseline-review.md`、`docs/specs/00-contracts.md`）。`understanding_samples` 默认改为 1，只在质量信号触发时补采候选（4.1、4.5）；LLM 错误分类：429 按 `Retry-After`、剩余时限不足不重试、单题 token 上限 `llm_max_tokens_per_query`（4.1、4.2）；修复次数统一为"结构重问 1 次 + 修复 1 次"（`max_repair_attempts` 默认 2 → 1，4.9）；理解意图增加 `OUT_OF_COVERAGE`（弃答，4.5）；写明规划后发现的歧义同样转澄清（4.7）与多轮续问规则（4.12）；响应增加 `certified`，写明 `sql` 字段是实际执行语句、受限的回答内容（4.14）。兜底决策于 2026-12-26 确认。
 - 对应架构文档：第十二章（12.1～12.3）、8.4/8.5（Schema 摘要 + 关键词检索，阶段 A）、9.4（兜底通道）、9.6（歧义评分与澄清）、第十三章（修复）、第十四章（结果校验与血缘）、11.6（Prompt 注入与上下文最小化）、2.1（信任边界）、3（模型接入层可替换）、第二十三章（第 5 周）
 - 依赖：Spec 01（LangGraph 挂载点、`trace_id`、队列）、Spec 02（release 指针、`StaleSet`、`mark_stale`、`comment_visible`）、Spec 03（`Predictor`、`Prediction`）、Spec 04（`connect_tables`）、Spec 05（`ReleaseBundle`、术语、实体查找维度、`build_candidate_release`）、Spec 06（`QueryIR`、`compile_ir`、`PlanError`、`IREditOp`、`Assumption`、`MetricLineage`）、Spec 07（`Gateway`、`Principal`、`GatewayError`、`ErrorCategory`）
 - 被依赖：09（HTTP API、多轮续问、页面）
 
-> ## ⚠️ 待定决策（阻塞本 Spec 的 implementation plan）：`FALLBACK_SQL` 还是 Exploratory 单表 DSL
->
-> - 记录日期：2026-11-24；来源：Architecture Baseline v1.0.2 / v1.0.3 底线 1"LLM 不得绕过 DSL/IR 直接生成 SQL"与 §4 Exploratory 单表 DSL；审阅见 `docs/research/03-architecture-baseline-review.md` §4；架构侧记录见 `docs/architecture.md` 修订说明第 10 条与 9.4。
-> - **现在的做法**：保留 4.8 的 `FALLBACK_SQL` 兜底通道，但兜底结果一律 `certified = false`，带"非认证口径"标识（`assumptions` 中的 `FALLBACK_SQL` 与警告"该查询未经结构化规划生成，口径未经认证"），不得导出为问答样例（4.14），并在 Spec 03 与 Spec 09 `/metrics` 中单独统计（`fallback_ratio`、`fallback_accuracy`）。
-> - **评审建议（待确认）**：完整 AgentPredictor 到本阶段才交付。计划前先用 06 Q9 标注估算可表达上限，07 网关就绪后用隔离测试集对比 IR、弃答和受控兜底。缺乏实测时保留待定状态，不能将人工标注比例当成线上兜底率。完整 Agent 交付后再按同一集合复核。
-> - **何时决定**：写 Spec 08 的 implementation plan **之前**（plan 第一步就是确认本决策）。
-> - **依据**：Spec 03 评测的 `fallback_ratio`、`fallback_accuracy`、`unsupported_false_answer_rate`，以及 Spec 06 Q9 的 `ir_expressibility` 标注中 `FALLBACK_EXPECTED` 的占比。
-> - **决策规则**：
->   - 兜底占比低（如 `FALLBACK_EXPECTED` ≤ 10% 且 `fallback_ratio` ≤ 10%）→ **删除兜底通道**，改为"弃答 + Exploratory 单表 DSL"（单表、白名单算子、结果带非认证标识；表示层遵守 Spec 00 §4 的 `COUNT(*)` 与带类型引用约定），同步修订本 Spec 4.8/4.9、Spec 06 `plan_mode`、Spec 07 对兜底 SQL 的处理、Spec 03 的兜底指标。
->   - 兜底占比高（如 > 15%，与 Spec 06 §7 的启用条件一致）→ **保留并扩展结构化表达**：优先扩展 IR，或启用 Spec 06 §7 的"语义视图上写 SQL、SQLGlot 展开"通道；兜底仍保持非认证标识。
->   - 介于两者之间 → 按失败集中的算子类别决定，结论写入 `docs/architecture.md` 第二十四章并删除本块。
-> - 阈值是建议值，决定时以实测数据为准。
+**2026-12-26 已确认的兜底边界**　产品 API、普通 CLI 和续问遇到 Unsupported 或模型声明 FALLBACK_SQL 时返回 failed + OUT_OF_COVERAGE，禁止生成、修复或执行兜底 SQL。只有隔离合成评测可由评测入口显式启用，生产环境始终禁止。模型、用户输入和父查询不能授权。下文所有兜底成功、修复、攻击用例和统计仅适用于该评测路径。仍须完整校验、成本检查、审计，结果非认证且不得导出。详见[决策依据](../research/06-fallback-evidence.md)。
 
 ## 1. 目标
 
-把前面各模块串成一条可控的 LangGraph 工作流：关键词检索 → LLM 产出 IR → 实体解析 → 确定性规划 → 歧义评分与澄清 → 编译 → 网关执行 → 有限修复 → 结果校验与血缘 → 口径标注与解释；IR 表达不了时走受限的兜底通道并计入 `fallback_ratio`。定义与供应商无关的 LLM 接口。替换 Spec 01 的 echo 空图。
+把前面各模块串成一条可控的 LangGraph 工作流：关键词检索 → LLM 产出 IR → 实体解析 → 确定性规划 → 歧义评分与澄清 → 编译 → 网关执行 → 有限修复 → 结果校验与血缘 → 口径标注与解释；IR 表达不了时产品弃答，隔离评测可走受限的兜底通道并计入 `fallback_ratio`。定义与供应商无关的 LLM 接口。替换 Spec 01 的 echo 空图。
 
 ## 2. 范围
 
@@ -340,13 +329,13 @@ class Clarification(BaseModel):
 
 ### 4.8 A7 兜底通道（架构 9.4）
 
-进入条件：规划返回 `Unsupported`（含 LLM 在理解阶段声明的 `FALLBACK_SQL`）。
+进入条件：已获隔离合成评测授权，且规划返回 `Unsupported`（含 LLM 在理解阶段声明的 `FALLBACK_SQL`）。
 
 - 允许的表：检索命中表（按 `ranked_tables` 取前 8 张，2026-11-22）与 Join Expansion 结果；允许的边：这些表之间的全部 VERIFIED 边（边 ID 与列对）。写入 `FallbackInfo.allowed_tables`/`allowed_join_edges`。
 - 提示词包含：上述表的 Level 3 摘要、允许的边、默认过滤规则（软删除）、语义层中相关指标的定义文本（让 LLM 复用口径，而不是自创）、目标库版本能力（5.7："不得使用 WITH 与窗口函数"）、`as_of` 与时间约定（Spec 03 4.5 的文本）、禁止项清单、行数上限。输出 `{"sql": str, "summary": str}`。
 - 生成后额外检查：SQL 引用的表 ⊆ `allowed_tables`，否则视为校验失败（类别 `EDGE_NOT_VERIFIED`，阶段 `SEMANTIC`），进入修复。
 - 然后按普通路径交给 `Gateway.execute`（全量校验一项不少）。
-- 结果标注：`certified = false`（2026-11-24，见顶部待定决策）；`assumptions` 追加 `FALLBACK_SQL`（"该查询未经结构化规划生成，口径未经认证"），`plan_mode = FALLBACK_SQL`，`fallback_reason` 记录原因类别（统计 `fallback_ratio` 与扩展 IR 的输入）。
+- 结果标注：`certified = false`（2026-11-24，见顶部已确认边界）；`assumptions` 追加 `FALLBACK_SQL`（"该查询未经结构化规划生成，口径未经认证"），`plan_mode = FALLBACK_SQL`，`fallback_reason` 记录原因类别（统计 `fallback_ratio` 与扩展 IR 的输入）。
 - 若问题依赖的指标在语义层不存在（`METRIC_NOT_DEFINED`），结果额外警告"口径由系统临时推断，未经业务定义"（架构 7.2）。
 
 ### 4.9 A8 修复（第十三章）
@@ -596,4 +585,3 @@ def run_query(request: QueryRequest, principal: Principal, *, as_of: date | None
   3. 是否开启 `llm_explain_results`（把统计摘要发给模型生成解释）。
   4. 查询结果是否需要在系统库中保留（影响 Spec 09 的"查看历史结果"）。
   5. （2026-11-22）值索引命中的值能否放进模型上下文（与 Spec 02 开放决策 3 是同一个问题）；`understanding_samples` 默认 3 还是 1（2026-11-24：先定为 1，按信号补采，待第 5 周数据）。
-  6. （2026-11-24）兜底通道去留：见本 Spec 顶部的待定决策。
