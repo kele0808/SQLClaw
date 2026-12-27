@@ -11,7 +11,10 @@ from sqlalchemy import Connection, Engine, create_engine, event, make_url, selec
 from sqlalchemy.engine import ExecutionContext
 
 from tests.integration.conftest import REPO_ROOT, require_env
-from tests.integration.evaluation.agent_checks import verify_compiled_execution
+from tests.integration.evaluation.agent_checks import (
+    verify_agent_predictor,
+    verify_compiled_execution,
+)
 from tests.integration.evaluation.compiler_checks import verify_windows_and_nested
 from tests.integration.evaluation.fallback_checks import verify_fallback
 from text2sql.agent.entities import EntityResolver
@@ -152,6 +155,7 @@ def test_gold_roundtrip_and_changed_fingerprint(
         ).render_as_string(hide_password=False)
     )
     verify_fallback(bundle)
+    verify_agent_predictor(bundle, tmp_path)
     gateway = Gateway(settings)
     try:
         verify_compiled_execution(bundle, gateway)

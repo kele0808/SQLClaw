@@ -29,3 +29,17 @@ def test_blank_and_cross_source_requests_stop_before_io() -> None:
     with patch("text2sql.agent.service.session_scope") as db, pytest.raises(AppError):
         run_query(request, Principal(1, "fixture", 1001, "analyst"))
     db.assert_not_called()
+
+
+def test_distractor_mode_requires_an_evaluation_identity() -> None:
+    from text2sql.agent.service import QueryRequest, run_query
+
+    request = QueryRequest(datasource_id=get_settings().datasource_id, question="工单量")
+    with patch("text2sql.agent.service.session_scope") as db, pytest.raises(AppError):
+        run_query(
+            request,
+            Principal(1, "fixture", 1001, "analyst"),
+            release_id=4,
+            allow_distractor_release=True,
+        )
+    db.assert_not_called()

@@ -1,6 +1,7 @@
 """Run the same selected IR through preview and execution on each fixture."""
 
 from datetime import UTC, date, datetime
+from pathlib import Path
 from time import monotonic
 
 from sqlalchemy import select
@@ -178,3 +179,56 @@ def _verify_export(completed: str, preview: str) -> None:
         (path,) = (Path(tmp) / "examples").glob("*.yaml")
         example = ExampleDef.model_validate(yaml.safe_load(path.read_text())["example"])
         assert example.source_query_id == completed and example.status == "DRAFT"
+
+
+def verify_agent_predictor(bundle: ReleaseBundle, output: Path) -> None:
+    from unittest.mock import patch
+
+    from tests.integration.conftest import REPO_ROOT
+    from text2sql.core.config import get_settings
+    from text2sql.evaluation.distractors import build_distractors
+    from text2sql.evaluation.models import EvalResult
+    from text2sql.evaluation.predictors.agent import AgentPredictor
+    from text2sql.evaluation.runner import run
+    from text2sql.llm.base import LLMResponse
+    from text2sql.release.bundle import load_bundle
+
+    with (
+        patch.object(
+            get_settings(), "semantic_dir", REPO_ROOT / "semantic_definitions/ticket_demo"
+        ),
+        session_scope() as session,
+    ):
+        derived = build_distractors(session, count=10)
+    for count, release_id in [(0, bundle.release_id), (10, derived)]:
+        reply = LLMResponse(
+            text='{"intent":"ANALYTICAL_QUERY","ir":{"metrics":["work_order_count"],"time_range":{"type":"RELATIVE","unit":"DAY","value":30}}}',
+            model="fake",
+            input_tokens=70,
+            output_tokens=21,
+            latency_ms=1,
+        )
+        fake = FakeLLM({"understand": [reply]})
+        with patch("text2sql.agent.service.get_llm_provider", return_value=fake):
+            evaluation = run(
+                target=bundle.snapshot.target_key(),
+                root=REPO_ROOT / "benchmarks/acceptance",
+                release_id=release_id,
+                predictor=AgentPredictor(),
+                questions=["acc_001"],
+                output=output,
+                distractors=count,
+            )
+        assert evaluation.status == "COMPLETED"
+        with session_scope() as session:
+            row = session.scalars(select(EvalResult).filter_by(run_id=evaluation.id)).one()
+            assert row.actual_behavior == "ANSWER" and row.result_match, row.error_category
+            assert row.ir_field_scores == {"metrics": True, "time": True}
+            assert row.candidate_agreement == 1 and row.llm_calls == 1
+            assert row.context_tokens == row.llm_input_tokens == 70 and row.llm_output_tokens == 21
+            audit = session.scalars(select(QueryAudit).filter_by(query_id=row.query_id)).one()
+            assert audit.trace_id == row.trace_id and audit.release_id == release_id
+            assert audit.datasource_id == bundle.datasource_id
+            if count:
+                assert load_bundle(session, release_id).datasource_id.endswith("__d10")
+        assert "gold_sql" not in str(fake.requests)

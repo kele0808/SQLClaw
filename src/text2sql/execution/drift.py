@@ -17,7 +17,10 @@ def record_drift(
     if error.category not in {"DB_UNKNOWN_COLUMN", "DB_UNKNOWN_TABLE"}:
         return
     # Distractor snapshots are evaluation overlays with no live schema.
-    if re.search(r"__d[0-9]+$", bundle.datasource_id):
+    if any(
+        re.search(r"__d[0-9]+$", source)
+        for source in (bundle.datasource_id, bundle.snapshot.datasource_id)
+    ):
         return
     fields = error.safe_detail.split()
     identifier = fields[2] if len(fields) == 3 else ""

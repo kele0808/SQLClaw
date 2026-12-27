@@ -1,5 +1,7 @@
 """Authenticated, synchronous product queries with one release and trace per call."""
 
+import re
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from time import monotonic
 from typing import Any, Literal, cast
@@ -157,11 +159,18 @@ def run_query(
     release_id: int | None = None,
     initial_ir: QueryIR | None = None,
     parent_query_id: str | None = None,
+    allow_distractor_release: bool = False,
 ) -> QueryResponse:
     """Bind a caller's trace if supplied, restoring the previous context on every exit."""
     settings = get_settings()
     if request.datasource_id != settings.datasource_id:
         raise AppError(VALIDATION_ERROR, "数据源不匹配", 422)
+    if allow_distractor_release and (
+        settings.env == "prod"
+        or release_id is None
+        or principal != Principal(0, "eval", principal.tenant_id, "analyst")
+    ):
+        raise AppError(VALIDATION_ERROR, "干扰表仅供隔离评测", 422)
     trace = get_trace_id() or new_trace_id()
     token = set_trace_id(trace)
     try:
@@ -173,6 +182,7 @@ def run_query(
             initial_ir,
             parent_query_id,
             trace,
+            allow_distractor_release,
         )
     except AppError:
         raise
@@ -192,6 +202,7 @@ def _run(
     initial_ir: QueryIR | None,
     parent_query_id: str | None,
     trace: str,
+    allow_distractor_release: bool,
 ) -> QueryResponse:
     started = monotonic()
     started_at = datetime.now(UTC)
@@ -213,7 +224,15 @@ def _run(
 
     try:
         return _dispatch(
-            request, principal, day, release_id, initial_ir, query_id, started, started_at
+            request,
+            principal,
+            day,
+            release_id,
+            initial_ir,
+            query_id,
+            started,
+            started_at,
+            allow_distractor_release,
         )
     except Exception:
         # The running record was committed independently. Roll back any
@@ -237,6 +256,7 @@ def _dispatch(
     query_id: str,
     started: float,
     started_at: datetime,
+    allow_distractor_release: bool,
 ) -> QueryResponse:
     settings = get_settings()
     options = request.options
@@ -253,6 +273,14 @@ def _dispatch(
                 if release_id is None
                 else load_bundle(session, release_id)
             )
+            if allow_distractor_release:
+                if not re.fullmatch(
+                    re.escape(request.datasource_id) + r"__d[1-9][0-9]*", bundle.datasource_id
+                ):
+                    raise AppError(VALIDATION_ERROR, "干扰表版本不匹配", 422)
+                # Bind the normal gateway and value index to the real tenant.
+                # Preserve the snapshot identity to suppress drift writes.
+                bundle = replace(bundle, datasource_id=request.datasource_id)
             if bundle.datasource_id != request.datasource_id:
                 raise AppError(VALIDATION_ERROR, "发布版本与数据源不匹配", 422)
             ctx = CompileContext(

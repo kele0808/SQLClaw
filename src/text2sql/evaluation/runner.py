@@ -6,8 +6,10 @@ from contextlib import ExitStack
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import yaml
+from pydantic import ValidationError
 
 from text2sql.core.config import get_settings
 from text2sql.core.revision import git_commit
@@ -30,6 +32,31 @@ from text2sql.observability.trace_context import (
     reset_trace_id,
     set_trace_id,
 )
+from text2sql.planner.query_ir import QueryIR
+
+
+def score_ir(expected: dict[str, Any] | None, predicted: dict[str, Any] | None) -> dict[str, bool]:
+    """Score only annotated fields, after applying the same IR defaults to both sides."""
+    if not expected or predicted is None:
+        return {}
+    keys = {
+        "metrics": "metrics",
+        "dimensions": "dimensions",
+        "time_range": "time",
+        "filters": "filters",
+    }
+    try:
+        gold = QueryIR.model_validate(expected)
+        actual = QueryIR.model_validate(predicted)
+    except ValidationError:
+        # Invalid predictions cannot receive perfect scores just because
+        # their raw JSON happens to share some fields with an annotation.
+        return {name: False for key, name in keys.items() if key in expected}
+    return {
+        name: getattr(gold, key) == getattr(actual, key)
+        for key, name in keys.items()
+        if key in expected
+    }
 
 
 def _evaluate(
@@ -59,7 +86,13 @@ def _evaluate(
             pred = predictor.predict(EvalItem(q, target), context)
             match = pred.behavior == q.expected_behavior
             if pred.behavior == "ANSWER":
-                actual = pred.result or executor.execute(q.tenant_id, pred.sql)
+                # Only offline baselines may return SQL alone. A missing agent
+                # result must never reroute candidate SQL to fixture credentials.
+                actual = pred.result
+                if actual is None:
+                    if predictor.name == "agent" or pred.plan_mode == "FALLBACK_SQL":
+                        raise ValueError("agent prediction missing gateway result")
+                    actual = executor.execute(q.tenant_id, pred.sql)
                 if gold is not None:
                     comparison = compare_results(
                         gold, actual, CompareOptions(**q.compare.model_dump())
@@ -76,11 +109,7 @@ def _evaluate(
         match = False
     finally:
         reset_trace_id(token)
-    scores = {
-        ("time" if key == "time_range" else key): pred.ir.get(key) == value
-        for key, value in (q.expected_ir or {}).items()
-        if pred.ir is not None and key in {"metrics", "dimensions", "time_range", "filters"}
-    }
+    scores = score_ir(q.expected_ir, pred.ir)
     return EvalResult(
         run_id=run.id,
         question_id=q.id,
