@@ -10,7 +10,7 @@ from sqlalchemy import Connection, Engine, create_engine, make_url
 from sqlalchemy.exc import SQLAlchemyError
 
 from text2sql.core.config import Settings
-from text2sql.execution.errors import GatewayError
+from text2sql.execution.errors import GatewayError, classify_db_error
 from text2sql.metadata.snapshot import check_supported_version, target_key
 
 T = TypeVar("T")
@@ -123,7 +123,12 @@ class TenantPools:
             if expired.is_set():
                 raise GatewayError("TIMEOUT", "EXECUTION", "查询执行超时")
             return result
-        except SQLAlchemyError:
+        except SQLAlchemyError as exc:
+            # MySQL's statement deadline can fire before our timer. Treat both
+            # paths identically, including retirement of the interrupted checkout.
+            args = getattr(getattr(exc, "orig", None), "args", ())
+            if args and isinstance(args[0], int) and classify_db_error(args[0]) == "TIMEOUT":
+                expired.set()
             if expired.is_set():
                 raise GatewayError("TIMEOUT", "EXECUTION", "查询执行超时") from None
             raise

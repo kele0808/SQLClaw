@@ -114,3 +114,9 @@ uv run pytest tests/security tests/integration/security/test_query_cancellation.
 - [MySQL 8.0 的 KILL 语义](https://dev.mysql.com/doc/refman/8.0/en/kill.html)说明终止语句与关闭整个连接的区别。
 - [MySQL 5.7 的视图权限](https://dev.mysql.com/doc/refman/5.7/en/create-view.html)解释 DEFINER 上下文和访问视图所需权限。
 - [SQLAlchemy before_cursor_execute](https://docs.sqlalchemy.org/en/20/core/events.html#sqlalchemy.events.ConnectionEvents.before_cursor_execute)用于在测试中观察真实 checkout，监听器在 finally 中移除。
+
+### 服务端先触发超时
+
+MySQL 的 max_execution_time 与客户端计时器独立计时。锁等待期间，5.7 可能在本地回调启动前返回 3024。此时只检查本地 expired 标记会把原始驱动异常传给成本检查调用方。连接池现在同时按错误码判断 3024 和 1317，并在 finally 中等待取消线程结束、丢弃中断的连接。正常完成仍归还连接，其他异常沿用原有分类。
+
+`tests/unit/sql/test_cancellation.py` 使用长达 60 秒的本地期限，工作函数立即抛出服务端错误，确定性地覆盖这一时序。双版本集成测试则通过真实锁等待，检查被阻塞的 EXPLAIN 已离开进程列表，解锁后新查询可以正常执行。

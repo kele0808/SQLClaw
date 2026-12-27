@@ -110,3 +110,20 @@ def test_checkout_waits_for_inflight_cancellation_before_returning() -> None:
         future.result(timeout=2)
     assert returned.is_set()
     conn.invalidate.assert_called_once()
+
+
+@pytest.mark.parametrize("errno", [3024, 1317])
+def test_server_interrupt_precedes_local_deadline(errno: int) -> None:
+    from sqlalchemy.exc import OperationalError
+
+    pools = TenantPools(get_settings())
+    conn = MagicMock()
+    conn.exec_driver_sql.return_value.scalar_one.return_value = 42
+
+    def interrupted() -> int:
+        raise OperationalError("secret", {}, Exception(errno, "interrupted"))
+
+    with patch.object(pools, "engine") as engine, pytest.raises(GatewayError, match="TIMEOUT"):
+        pools.run(conn, 1001, 60, interrupted)
+    conn.invalidate.assert_called_once()
+    engine.return_value.dialect.connect.assert_not_called()
