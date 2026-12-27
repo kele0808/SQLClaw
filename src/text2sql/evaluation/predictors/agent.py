@@ -61,6 +61,7 @@ class AgentPredictor:
             Principal(0, "eval", ctx.tenant_id, "analyst"),
             release_id=ctx.release_id,
             as_of=ctx.as_of,
+            evaluation_fingerprint=ctx.data_fingerprint,
             allow_distractor_release=bool(ctx.distractors),
         )
         with session_scope() as session:

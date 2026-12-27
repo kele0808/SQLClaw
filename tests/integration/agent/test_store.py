@@ -174,6 +174,9 @@ def test_service_infrastructure_error_has_terminal_record(
     error = RuntimeError("secret-internal-detail")
     with ExitStack() as stack:
         stack.enter_context(patch.object(service, "load_active_bundle", return_value=bundle))
+        stack.enter_context(
+            patch.object(service, "allowed_tables", return_value=frozenset({"demo"}))
+        )
         if failure == "provider":
             stack.enter_context(patch.object(service, "get_llm_provider", side_effect=error))
         elif failure == "close":

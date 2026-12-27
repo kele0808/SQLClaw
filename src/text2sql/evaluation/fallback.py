@@ -16,7 +16,7 @@ def _denied() -> GatewayError:
     return GatewayError("PERMISSION_DENIED", "PERMISSION", "仅允许隔离合成评测")
 
 
-class EvaluationGateway(Gateway):
+class SyntheticGateway(Gateway):
     """Bind one question to the runner's pinned fixture and analyst.
 
     A caller-supplied role or provider flag cannot activate this path on a
@@ -63,6 +63,13 @@ class EvaluationGateway(Gateway):
             or fingerprint(target_key(bundle.db_version)) != self._fingerprint
         ):
             raise _denied()
+
+    def _authorize_tables(self, req: ExecutionRequest, checked: ValidatedSql) -> None:
+        self.authorize(req.bundle, req.principal)
+
+
+class EvaluationGateway(SyntheticGateway):
+    """Only the fallback comparison accepts model-written SQL."""
 
     def _validate(self, req: ExecutionRequest) -> ValidatedSql:
         self.authorize(req.bundle, req.principal)

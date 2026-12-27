@@ -333,7 +333,7 @@ class GatewayError(AppError):
 
 MySQL 错误码映射：1064 → `SYNTAX_ERROR`；1054 → `DB_UNKNOWN_COLUMN`；1146 → `DB_UNKNOWN_TABLE`；1044/1142/1143 → `DB_PERMISSION_DENIED`；3024、1317 → `TIMEOUT`；1055 → `INVALID_GROUP_BY`；1052 → `AMBIGUOUS_COLUMN`；1264/1292/1366 → `TYPE_ERROR`；1040 → `TOO_BUSY`；2003/2006/2013（非本网关触发的读超时）→ `DB_UNAVAILABLE`；其他 → `DB_ERROR`。
 
-`retryable = False` 的类别：`PERMISSION_DENIED`、`DB_PERMISSION_DENIED`、`FORBIDDEN_*`、`MULTI_STATEMENT`、`LOCKING_READ`、`SELECT_INTO`、`STALE_OBJECT`、`DB_UNKNOWN_*`、`COST_EXCEEDED`、`TIMEOUT`、`TOO_BUSY`、`TENANT_NOT_CONFIGURED`、`DB_UNAVAILABLE`。权限类错误永不通过换表绕过（架构 13.2）。
+`retryable = False` 的类别：`TABLE_ACCESS_REQUIRED`、`PERMISSION_DENIED`、`DB_PERMISSION_DENIED`、`FORBIDDEN_*`、`MULTI_STATEMENT`、`LOCKING_READ`、`SELECT_INTO`、`STALE_OBJECT`、`DB_UNKNOWN_*`、`COST_EXCEEDED`、`TIMEOUT`、`TOO_BUSY`、`TENANT_NOT_CONFIGURED`、`DB_UNAVAILABLE`。权限类错误永不通过换表绕过（架构 13.2）。
 
 净化（`sanitize_db_error(errno, message, snapshot) -> str`）：输出 `"<errno> <类别>"` 加上原信息中出现、且是快照中已知表名或字段名的标识符；引号内的值、数字字面量和其他文本全部丢弃。例如 1292 `Truncated incorrect DOUBLE value: '13800001234'` 净化为 `1292 TYPE_ERROR`（架构 11.4"借错误信息泄露数据"）。对外 API 的错误消息使用固定中文文案，不含原始错误。
 
@@ -413,7 +413,15 @@ MySQL 错误码映射：1064 → `SYNTAX_ERROR`；1054 → `DB_UNKNOWN_COLUMN`�
 - **审计中保存 SQL 原文**：SQL 可能包含用户输入的过滤值（如客户名）。审计表的访问权限与保留期需要安全/合规负责人确认。
 - **开放决策（需用户确认）**：
   1. 真实库的多租户模型与隔离方案（1.3、11.1）：分库、共享表 + 视图账号，还是其他。
-  2. 角色划分（`analyst` / `pii_viewer` / `admin`）是否符合组织实际（1.4 未填）；是否需要按业务域的表级权限。
+  2. 角色划分（`analyst` / `pii_viewer` / `admin`）是否符合组织实际（1.4 未填）；个人表权限按表 UUID 授予，业务域批量授权留待后续。
   3. 成本阈值（全表扫描行数、行数乘积）与超时取值（11.3 建议值，需按 1.3 数据量级压测确定）。
   4. 审计数据的保留期与访问权限。
   5. 生产只读副本是否可用（1.3"部署形态"）。
+
+## 个人表授权（已确认）
+
+读取能力取决于已认证个人、当前租户、数据源、稳定表 UUID 与 APPROVED 记录的交集。角色决定字段策略和审批能力。所有角色初始无表权限，旧账号不回填。用户可以查看活跃版本中可申请的表名，未获授权时不得将表结构、样例和值注入模型。停用主体和已退役的表立即失去读取能力，重建同名表必须重新申请。
+
+本人提交理由后产生 PENDING。同租户另一位管理员可转为 APPROVED 或 DENIED，APPROVED 可转为 REVOKED。保留每次理由、操作者和时间，拒绝或撤销后允许新申请。重复提交或冲突决策返回 409，跨租户查无记录，冒充与自审拒绝。不得自动替用户发起申请。
+
+Gateway 对预检和执行都从 AST 取全部物理表，在访问业务库前核验授权。取数前再次查询，缺任一授权即拒绝并审计，返回不可重试的 TABLE_ACCESS_REQUIRED（403），提示申请入口。执行中撤销不会中断已发出的 SELECT。隔离合成评测只允许绑定专用账号、版本与数据指纹的内部通道。

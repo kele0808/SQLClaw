@@ -25,6 +25,7 @@ ErrorCategory = Literal[
     "CARTESIAN_PRODUCT",
     "FANOUT_UNSAFE",
     "PERMISSION_DENIED",
+    "TABLE_ACCESS_REQUIRED",
     "COST_EXCEEDED",
     # 执行
     "TIMEOUT",
@@ -45,6 +46,7 @@ ErrorCategory = Literal[
 _NON_RETRYABLE = frozenset(
     {
         "PERMISSION_DENIED",
+        "TABLE_ACCESS_REQUIRED",
         "DB_PERMISSION_DENIED",
         "MULTI_STATEMENT",
         "LOCKING_READ",
@@ -64,14 +66,23 @@ _NON_RETRYABLE = frozenset(
 
 class GatewayError(AppError):
     def __init__(self, category: ErrorCategory, stage: Stage, safe_detail: str):
-        status = 403 if category in {"PERMISSION_DENIED", "DB_PERMISSION_DENIED"} else 422
+        status = (
+            403
+            if category in {"TABLE_ACCESS_REQUIRED", "PERMISSION_DENIED", "DB_PERMISSION_DENIED"}
+            else 422
+        )
         if stage == "EXECUTION":
             status = (
                 503 if category in {"DB_UNAVAILABLE", "TOO_BUSY", "TENANT_NOT_CONFIGURED"} else 502
             )
             if category == "TIMEOUT":
                 status = 504
-        super().__init__(category, f"查询失败（{category}）", status)
+        message = (
+            "缺少个人表权限，请通过 /api/v1/access/requests 申请"
+            if category == "TABLE_ACCESS_REQUIRED"
+            else f"查询失败（{category}）"
+        )
+        super().__init__(category, message, status)
         self.category = category
         self.stage = stage
         self.safe_detail = safe_detail

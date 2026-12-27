@@ -21,6 +21,7 @@ class RunContext:
     as_of: date
     tenant_id: int
     distractors: int = 0
+    data_fingerprint: str | None = None
 
 
 @dataclass(frozen=True)

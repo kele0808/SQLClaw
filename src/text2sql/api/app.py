@@ -3,13 +3,14 @@ from fastapi import APIRouter, FastAPI
 from text2sql import __version__
 from text2sql.api.errors import register_error_handlers
 from text2sql.api.middleware import TraceIdMiddleware
-from text2sql.api.routes import health
+from text2sql.api.routes import access, health
 
 API_V1_PREFIX = "/api/v1"
 
 
 def build_api_v1_router() -> APIRouter:
     router = APIRouter(prefix=API_V1_PREFIX)
+    router.include_router(access.router)
     return router
 
 

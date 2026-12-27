@@ -1,7 +1,7 @@
 """Product graph for one question bound to an authenticated release context."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from time import monotonic
 from typing import Literal, Protocol, TypedDict, cast
@@ -14,9 +14,11 @@ from text2sql.agent.nodes.plan import plan_with_repair
 from text2sql.agent.repair import RepairBudget
 from text2sql.agent.results import ResultReport, describe_result
 from text2sql.agent.sampling import sample
+from text2sql.agent.visibility import TableScope
 from text2sql.clarify.ambiguity import Clarification, clarify, clarify_plan
 from text2sql.core.errors import AGENT_DEADLINE_EXCEEDED, INTERNAL_ERROR, OUT_OF_COVERAGE, AppError
 from text2sql.db.system import session_scope
+from text2sql.execution.errors import GatewayError
 from text2sql.execution.gateway import CheckResult, ExecutionResult, Gateway
 from text2sql.llm.base import Attempt, LLMProvider, QueryBudget
 from text2sql.planner.context import CompileContext, Compiled, PlanFailed, Unsupported
@@ -65,6 +67,7 @@ def run_workflow(
     query_id: str,
     question: str,
     *,
+    permitted_tables: frozenset[str] | None = None,
     initial_ir: QueryIR | None = None,
     auto_execute: bool = True,
     observe: Callable[[NodeEvent], None] | None = None,
@@ -72,6 +75,14 @@ def run_workflow(
     """Keep query resources in a per-invocation closure, never in graph state."""
     budget: QueryBudget = provider.budget
     repairs = RepairBudget()
+    scope = TableScope(ctx.bundle, permitted_tables) if permitted_tables is not None else None
+    if scope and not scope.tables:
+        return {
+            "status": "rejected",
+            "error": GatewayError("TABLE_ACCESS_REQUIRED", "PERMISSION", "请申请表权限"),
+        }
+    if scope:
+        ctx = replace(ctx, bundle=scope.project(ctx.bundle))
 
     def lookup(state: WorkflowState) -> WorkflowState:
         with session_scope() as session:
@@ -95,7 +106,9 @@ def run_workflow(
                 question,
                 deadline_monotonic=budget.deadline,
             )
-            batch = sample(provider, ctx, question, state["retrieval"], entities=resolver)
+            batch = sample(
+                provider, ctx, question, state["retrieval"], entities=resolver, scope=scope
+            )
         if batch.intent == "REJECT":
             raise AppError("INTENT_REJECTED", "仅支持只读分析查询", 403)
         if not batch.selection:
@@ -115,7 +128,7 @@ def run_workflow(
         return update
 
     def plan(state: WorkflowState) -> WorkflowState:
-        ir, outcome = plan_with_repair(state["ir"], ctx, question, provider, repairs)
+        ir, outcome = plan_with_repair(state["ir"], ctx, question, provider, repairs, scope=scope)
         if isinstance(outcome, Unsupported):
             return {"ir": ir, "status": "failed", "error": _abstain()}
         if isinstance(outcome, PlanFailed):

@@ -6,6 +6,7 @@ from typing import Literal
 
 from text2sql.agent.entities import EntityResolver, Resolution
 from text2sql.agent.understanding import UnderstandingOutput, understand_candidate
+from text2sql.agent.visibility import TableScope
 from text2sql.agent.voting import Vote, vote
 from text2sql.core.config import get_settings
 from text2sql.llm.base import LLMProvider, QueryBudget
@@ -29,6 +30,7 @@ def sample(
     question: str,
     retrieval: RetrievalResult,
     *,
+    scope: TableScope | None = None,
     entities: EntityResolver | None = None,
 ) -> CandidateBatch:
     """Use one shared budget, preserving candidate indices across both batches.
@@ -75,6 +77,8 @@ def sample(
                 outcomes.append(None)
                 resolutions.append(None)
                 continue
+            if scope:
+                scope.check(proposal.ir)
             if proposal.entity_mentions and not entities:
                 raise ValueError("entity mentions require gateway-backed resolution")
             resolved = (

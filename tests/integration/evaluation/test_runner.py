@@ -141,10 +141,10 @@ def test_gold_roundtrip_and_changed_fingerprint(
         bundle = load_bundle(session, candidate)
     verify_windows_and_nested(bundle, target)
 
+    from tests.integration.evaluation.access_checks import verify_access
     from text2sql.execution.errors import GatewayError
     from text2sql.execution.gateway import Gateway
     from text2sql.metadata.stale import StaleSet
-    from text2sql.security.principals import Principal
     from text2sql.sql.validator.pipeline import ExecutionRequest
 
     settings.tenant_db_urls = dict(settings.eval_tenant_db_urls)
@@ -159,11 +159,12 @@ def test_gold_roundtrip_and_changed_fingerprint(
     verify_agent_predictor(bundle, tmp_path)
     gateway = Gateway(settings)
     try:
-        verify_compiled_execution(bundle, gateway)
-        verify_demo_examples(bundle, gateway)
+        actor, viewer = verify_access(bundle, gateway)
+        verify_compiled_execution(bundle, gateway, actor)
+        verify_demo_examples(bundle, gateway, actor)
         request = ExecutionRequest(
             "SELECT id FROM t_work_order ORDER BY id",
-            Principal(1, "fixture", 1001, "analyst"),
+            actor,
             bundle,
             StaleSet(frozenset()),
             "IR",
@@ -223,7 +224,7 @@ def test_gold_roundtrip_and_changed_fingerprint(
 
         sensitive = ExecutionRequest(
             "SELECT phone FROM t_employee",
-            Principal(1, "fixture", 1001, "pii_viewer"),
+            viewer,
             bundle,
             StaleSet(frozenset()),
             "IR",

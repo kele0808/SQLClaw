@@ -249,6 +249,8 @@ STALE 自动解决：发布 release R 时，对该数据源每条未解决、来
 
 ### 4.5 D4 公开 API
 
+个人表授权沿用 Bearer 身份，路径前缀 `/api/v1/access`。本人 GET `/tables` 查看可申请表及状态，GET/POST `/requests` 查看历史或提交申请。管理员 GET `/reviews` 查询本租户申请，POST `/requests/{id}/decision` 审批或撤销。请求字段与异常见 [操作指南](../plans/personal-table-access.md)。
+
 > **评审建议 · API 与页面的认证含义（待确认）**
 >
 > 若采纳 Spec 08 §4.14 修订，同步调整 §4.6 页面和历史查询详情。展示 plan_mode、certified 和未认证原因。草稿 IR 显示“口径未经业务确认”，不可显示为兜底。历史记录缺证据时不可自动补认证。

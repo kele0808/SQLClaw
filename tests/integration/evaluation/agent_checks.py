@@ -24,17 +24,16 @@ from text2sql.security.audit import QueryAudit
 from text2sql.security.principals import Principal
 
 
-def verify_compiled_execution(bundle: ReleaseBundle, gateway: Gateway) -> None:
+def verify_compiled_execution(bundle: ReleaseBundle, gateway: Gateway, actor: Principal) -> None:
     trace_id = new_trace_id()
     token = set_trace_id(trace_id)
     try:
-        _verify_query(bundle, gateway, trace_id)
+        _verify_query(bundle, gateway, trace_id, actor)
     finally:
         reset_trace_id(token)
 
 
-def _verify_query(bundle: ReleaseBundle, gateway: Gateway, trace_id: str) -> None:
-    actor = Principal(1, "fixture", 1001, "analyst")
+def _verify_query(bundle: ReleaseBundle, gateway: Gateway, trace_id: str, actor: Principal) -> None:
     ctx = CompileContext(bundle, StaleSet(frozenset()), date(2026, 6, 30), 10)
     started = monotonic()
     with session_scope() as session:
@@ -234,14 +233,13 @@ def verify_agent_predictor(bundle: ReleaseBundle, output: Path) -> None:
         assert "gold_sql" not in str(fake.requests)
 
 
-def verify_demo_examples(bundle: ReleaseBundle, gateway: Gateway) -> None:
+def verify_demo_examples(bundle: ReleaseBundle, gateway: Gateway, actor: Principal) -> None:
     """Validate each demo example against the tenant view, not only the compiler."""
     from uuid import uuid4
 
     from text2sql.sql.generator.compiler import compile_ir
 
     ctx = CompileContext(bundle, StaleSet(frozenset()), date(2026, 6, 30), 100)
-    actor = Principal(1, "fixture", 1001, "analyst")
     examples = bundle.semantic.examples()
     assert len(examples) >= 15
     for example in examples:

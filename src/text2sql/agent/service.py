@@ -24,6 +24,7 @@ from text2sql.clarify.ambiguity import Clarification
 from text2sql.core.config import get_settings
 from text2sql.core.errors import INTERNAL_ERROR, VALIDATION_ERROR, AppError
 from text2sql.db.system import session_scope
+from text2sql.execution.errors import GatewayError
 from text2sql.execution.gateway import Gateway
 from text2sql.llm.base import get_llm_provider
 from text2sql.metadata.stale import load_open_stale
@@ -37,6 +38,7 @@ from text2sql.planner.context import CompileContext, MetricLineage
 from text2sql.planner.query_ir import QueryIR
 from text2sql.planner.time_planner import business_today
 from text2sql.release.bundle import load_active_bundle, load_bundle
+from text2sql.security.access import allowed_tables
 from text2sql.security.principals import Principal
 
 
@@ -160,17 +162,18 @@ def run_query(
     initial_ir: QueryIR | None = None,
     parent_query_id: str | None = None,
     allow_distractor_release: bool = False,
+    evaluation_fingerprint: str | None = None,
 ) -> QueryResponse:
     """Bind a caller's trace if supplied, restoring the previous context on every exit."""
     settings = get_settings()
     if request.datasource_id != settings.datasource_id:
         raise AppError(VALIDATION_ERROR, "数据源不匹配", 422)
-    if allow_distractor_release and (
+    if (allow_distractor_release or evaluation_fingerprint is not None) and (
         settings.env == "prod"
         or release_id is None
         or principal != Principal(0, "eval", principal.tenant_id, "analyst")
     ):
-        raise AppError(VALIDATION_ERROR, "干扰表仅供隔离评测", 422)
+        raise AppError("FORBIDDEN", "仅允许隔离合成评测", 403)
     trace = get_trace_id() or new_trace_id()
     token = set_trace_id(trace)
     try:
@@ -183,6 +186,7 @@ def run_query(
             parent_query_id,
             trace,
             allow_distractor_release,
+            evaluation_fingerprint,
         )
     except AppError:
         raise
@@ -203,6 +207,7 @@ def _run(
     parent_query_id: str | None,
     trace: str,
     allow_distractor_release: bool,
+    evaluation_fingerprint: str | None,
 ) -> QueryResponse:
     started = monotonic()
     started_at = datetime.now(UTC)
@@ -233,6 +238,7 @@ def _run(
             started,
             started_at,
             allow_distractor_release,
+            evaluation_fingerprint,
         )
     except Exception:
         # The running record was committed independently. Roll back any
@@ -257,6 +263,7 @@ def _dispatch(
     started: float,
     started_at: datetime,
     allow_distractor_release: bool,
+    evaluation_fingerprint: str | None,
 ) -> QueryResponse:
     settings = get_settings()
     options = request.options
@@ -283,11 +290,27 @@ def _dispatch(
                 bundle = replace(bundle, datasource_id=request.datasource_id)
             if bundle.datasource_id != request.datasource_id:
                 raise AppError(VALIDATION_ERROR, "发布版本与数据源不匹配", 422)
+            # The evaluator supplies the runner's pinned fingerprint internally.
+            # Public QueryRequest has no switch for this isolated gateway.
+            query = lock_running_query(session, query_id)
+            query.release_id = bundle.release_id
+            permitted = None
+            if evaluation_fingerprint is None:
+                permitted = allowed_tables(session, principal, bundle)
+                if not permitted:
+                    error = GatewayError("TABLE_ACCESS_REQUIRED", "PERMISSION", "请申请表权限")
+                    record_node(
+                        session,
+                        query,
+                        "load_context",
+                        started_at,
+                        elapsed(),
+                        error_category=error.code,
+                    )
+                    return _finish(query, {"status": "rejected", "error": error}, elapsed(), False)
             ctx = CompileContext(
                 bundle, load_open_stale(session, request.datasource_id), day, options.max_rows
             )
-            query = lock_running_query(session, query_id)
-            query.release_id = bundle.release_id
             record_node(session, query, "load_context", started_at, elapsed())
     except AppError as exc:
         with session_scope() as session:
@@ -295,7 +318,12 @@ def _dispatch(
             record_node(
                 session, query, "load_context", started_at, elapsed(), error_category=exc.code
             )
-            return _finish(query, {"status": "failed", "error": exc}, elapsed(), False)
+            return _finish(
+                query,
+                {"status": "rejected" if exc.status_code == 403 else "failed", "error": exc},
+                elapsed(),
+                False,
+            )
 
     provider = get_llm_provider(settings)
     provider.budget.deadline = min(provider.budget.deadline, started + settings.agent_deadline_s)
@@ -315,7 +343,13 @@ def _dispatch(
                 repair_category=event.repair_category,
             )
 
-    gateway = Gateway(settings)
+    gateway: Gateway
+    if evaluation_fingerprint is not None:
+        from text2sql.evaluation.fallback import SyntheticGateway
+
+        gateway = SyntheticGateway(bundle, principal, evaluation_fingerprint)
+    else:
+        gateway = Gateway(settings)
     try:
         state = run_workflow(
             ctx,
@@ -325,6 +359,7 @@ def _dispatch(
             query_id,
             request.question,
             initial_ir=initial_ir,
+            permitted_tables=permitted,
             auto_execute=options.auto_execute,
             observe=observe,
         )

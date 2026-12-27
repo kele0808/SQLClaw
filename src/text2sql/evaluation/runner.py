@@ -81,7 +81,12 @@ def _evaluate(
                 else None
             )
             context = RunContext(
-                run.datasource_id, run.release_id, q.as_of, q.tenant_id, run.distractors
+                run.datasource_id,
+                run.release_id,
+                q.as_of,
+                q.tenant_id,
+                run.distractors,
+                run.data_fingerprint,
             )
             pred = predictor.predict(EvalItem(q, target), context)
             match = pred.behavior == q.expected_behavior

@@ -159,3 +159,156 @@ def test_gateway_caps_each_stage_at_remaining_time(ctx: CompileContext) -> None:
         assert req.timeout(10) == 0.5
         with pytest.raises(GatewayError, match="TIMEOUT"):
             req.timeout(10)
+
+
+def test_partial_access_scopes_retrieval_and_prompt(ctx: CompileContext) -> None:
+    from dataclasses import replace
+
+    from tests.unit.semantic.conftest import DEMO
+    from tests.unit.semantic.test_validation import example
+    from text2sql.agent.graph import run_workflow
+    from text2sql.semantic.loader import build_semantic_model, load_definitions
+
+    source = ctx.bundle
+    ex = example(metrics=["customer_count"])
+    model = build_semantic_model(
+        load_definitions(DEMO).model_copy(update={"examples": (ex,)}),
+        source.snapshot,
+        source.join_graph,
+    )
+    ctx = replace(ctx, bundle=replace(source, semantic=model))
+    provider = FakeLLM({"understand": ['{"intent":"OUT_OF_COVERAGE"}']})
+    tables = frozenset({"t_work_order", "t_employee"})
+    with patch("text2sql.retrieval.keyword.search_values", return_value=[]) as search:
+        state = run_workflow(
+            ctx,
+            provider,
+            Mock(spec=Gateway),
+            Principal(1, "user", 1001, "analyst"),
+            "q",
+            "演示问题 客户数 处理记录 工单量",
+            permitted_tables=tables,
+        )
+    result = state["retrieval"]
+    assert set(result.tables) <= tables and not result.examples
+    assert "customer_count" not in result.metrics and "处理记录" not in result.terms
+    assert {key.split(".")[0] for key in search.call_args.kwargs["columns"]} <= tables
+    prompt = str(provider.requests)
+    assert "work_order_count" in prompt and "WORK_ORDER_CREATOR" in prompt
+    assert "PROCESS_OPERATOR" not in prompt and "customer_count" not in prompt
+    assert "t_customer" not in prompt and "t_work_process" not in prompt
+    assert ctx.bundle.semantic.metric("customer_count") and ctx.bundle.semantic.examples()
+
+
+@pytest.mark.parametrize("source", ["initial", "model", "repair"])
+def test_denied_ir_never_reaches_clarification_or_entity_lookup(
+    ctx: CompileContext, source: str
+) -> None:
+    from text2sql.agent.graph import run_workflow
+
+    ir = QueryIR.model_validate(
+        {
+            "metrics": ["work_order_count"],
+            "filters": [{"dimension": "employee", "op": "="}],
+        }
+    )
+    proposal = {
+        "intent": "ANALYTICAL_QUERY",
+        "ir": ir.model_dump(),
+        "entity_mentions": [{"dimension": "employee", "text": "李"}],
+    }
+    provider = FakeLLM({"understand": [json.dumps(proposal)], "repair_ir": [ir.model_dump_json()]})
+    initial = {"model": None, "repair": QueryIR(metrics=["unknown"]), "initial": ir}
+    gateway = Mock(spec=Gateway)
+    with (
+        patch(
+            "text2sql.agent.graph.retrieve", return_value=RetrievalResult((), (), (), (), (), {})
+        ),
+        patch("text2sql.agent.entities.search_values") as search,
+    ):
+        state = run_workflow(
+            ctx,
+            provider,
+            gateway,
+            Principal(1, "user", 1001, "analyst"),
+            "q",
+            "李",
+            initial_ir=initial[source],
+            permitted_tables=frozenset({"t_work_order"}),
+        )
+    assert state["status"] == "rejected" and state["error"].code == "TABLE_ACCESS_REQUIRED"
+    assert len(provider.requests) == int(source != "initial")
+    assert not gateway.mock_calls and not search.called and "clarification" not in state
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"dimensions": ["tag"]},
+        {"source": {"link_dimension": "tag", "ir": {"metrics": ["customer_count"]}}},
+        {"time_range": {"type": "ALL", "time_field": "t_customer.created_at"}},
+        {"filters": [{"column": "t_customer.id", "op": "=", "values": [1]}]},
+    ],
+)
+def test_implicit_and_nested_denials(ctx: CompileContext, payload: dict[str, object]) -> None:
+    from text2sql.agent.graph import run_workflow
+
+    provider = FakeLLM()
+    gateway = Mock(spec=Gateway)
+    state = run_workflow(
+        ctx,
+        provider,
+        gateway,
+        Principal(1, "user", 1001, "analyst"),
+        "q",
+        "查询",
+        initial_ir=QueryIR.model_validate({"metrics": ["work_order_count"], **payload}),
+        permitted_tables=frozenset({"t_work_order", "t_tag"}),
+    )
+    assert state["status"] == "rejected" and state["error"].code == "TABLE_ACCESS_REQUIRED"
+    assert not provider.requests and not gateway.mock_calls
+
+
+def test_visible_role_reused_by_hidden_path(ctx: CompileContext) -> None:
+    from text2sql.agent.graph import run_workflow
+    from text2sql.execution.gateway import CheckResult
+
+    provider = FakeLLM()
+    gateway = Mock(spec=Gateway)
+    gateway.check.return_value = Mock(spec=CheckResult)
+    state = run_workflow(
+        ctx,
+        provider,
+        gateway,
+        Principal(1, "user", 1001, "analyst"),
+        "q",
+        "查询",
+        initial_ir=QueryIR.model_validate(
+            {
+                "metrics": ["customer_count"],
+                "dimensions": [{"id": "industry", "join_role": "CUSTOMER_INDUSTRY"}],
+            }
+        ),
+        auto_execute=False,
+        permitted_tables=frozenset({"t_customer", "t_industry"}),
+    )
+    assert state["status"] == "completed"
+    gateway.check.assert_called_once()
+
+
+def test_empty_scope_stops_before_retrieval(ctx: CompileContext) -> None:
+    from text2sql.agent.graph import run_workflow
+
+    provider = FakeLLM()
+    with patch("text2sql.agent.graph.retrieve") as retrieve:
+        state = run_workflow(
+            ctx,
+            provider,
+            Mock(spec=Gateway),
+            Principal(1, "user", 1001, "analyst"),
+            "q",
+            "查询",
+            permitted_tables=frozenset(),
+        )
+    assert state["status"] == "rejected" and state["error"].code == "TABLE_ACCESS_REQUIRED"
+    assert not retrieve.called and not provider.requests

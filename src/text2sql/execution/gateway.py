@@ -15,6 +15,7 @@ from text2sql.execution.drift import record_drift
 from text2sql.execution.errors import GatewayError, classify_db_error, sanitize_db_error
 from text2sql.execution.explain import ExplainSummary, check_cost
 from text2sql.execution.result_masking import mask_rows
+from text2sql.security.access import allowed_tables
 from text2sql.security.audit import record_audit
 from text2sql.sql.validator.pipeline import ExecutionRequest, ValidatedSql, validate_sql
 
@@ -88,6 +89,13 @@ class Gateway:
             raise GatewayError("PERMISSION_DENIED", "PERMISSION", "产品通道仅接受结构化查询")
         return validate_sql(req, self.settings)
 
+    def _authorize_tables(self, req: ExecutionRequest, checked: ValidatedSql) -> None:
+        # Retrieval scope and role never confer access to a physical table.
+        with session_scope() as session:
+            allowed = allowed_tables(session, req.principal, req.bundle)
+        if not checked.tables.issubset(allowed):
+            raise GatewayError("TABLE_ACCESS_REQUIRED", "PERMISSION", "请申请表权限")
+
     def _run(
         self, req: ExecutionRequest, action: Literal["CHECK", "EXECUTE"]
     ) -> CheckResult | ExecutionResult:
@@ -106,6 +114,7 @@ class Gateway:
             if req.bundle.datasource_id != self.settings.datasource_id:
                 raise GatewayError("PERMISSION_DENIED", "PERMISSION", "数据源不匹配")
             checked = self._validate(req)
+            self._authorize_tables(req, checked)
             acquired = self.slots.acquire(timeout=req.timeout(2))
             if not acquired:
                 raise GatewayError("TOO_BUSY", "EXECUTION", "查询繁忙")
@@ -122,6 +131,8 @@ class Gateway:
                 summary = self.cost.explain(checked, req)
                 warnings = tuple(check_cost(summary, self.settings))
                 if action == "EXECUTE":
+                    # An administrator may have revoked access during EXPLAIN.
+                    self._authorize_tables(req, checked)
                     stage = "EXECUTION"
 
                     def fetch() -> tuple[tuple[str, ...], tuple[tuple[Any, ...], ...]]:

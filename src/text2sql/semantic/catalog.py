@@ -60,6 +60,10 @@ class SemanticModel:
         }
         self._enums = {e.column: e for e in defs.enums}
 
+    def definitions(self) -> SemanticDefinitions:
+        """Return an independent copy for per-request catalog projection."""
+        return self._defs.model_copy(deep=True)
+
     @property
     def defaults(self) -> Defaults:
         return self._defs.defaults.model_copy(deep=True)
