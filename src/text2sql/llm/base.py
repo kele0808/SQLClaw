@@ -19,7 +19,9 @@ from text2sql.core.errors import (
     AppError,
 )
 
-type LLMTask = Literal["understand", "fallback_sql", "repair_ir", "repair_sql", "explain"]
+type LLMTask = Literal[
+    "understand", "edit_ir", "fallback_sql", "repair_ir", "repair_sql", "explain"
+]
 
 
 class LLMMessage(BaseModel):

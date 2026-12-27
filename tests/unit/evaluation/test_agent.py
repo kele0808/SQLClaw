@@ -36,18 +36,86 @@ def test_product_behavior(status: str, code: str | None, expected: str) -> None:
     assert behavior(response) == expected
 
 
-def test_multi_turn_skips_without_service_calls() -> None:
+@pytest.mark.parametrize(("stop", "expected"), [(0, "REJECT"), (1, "CLARIFY"), (2, "ANSWER")])
+def test_multi_turn_uses_last_reached_turn(stop: int, expected: str) -> None:
+    from text2sql.agent.records import QueryExecution
+    from text2sql.conversation.service import ContinueRequest
+    from text2sql.core.config import get_settings
+    from text2sql.evaluation.comparison import ResultSet
     from text2sql.evaluation.predictors.agent import AgentPredictor
+    from text2sql.security.principals import Principal
 
-    item = EvalItem(AcceptanceQuestion.model_construct(category="multi_turn"), "mysql57")
-    with patch("text2sql.evaluation.predictors.agent.run_query") as query:
-        pred = AgentPredictor().predict(item, RunContext("demo", 1, date(2026, 6, 30), 1001))
-    assert pred.behavior == "SKIPPED"
-    query.assert_not_called()
+    question = AcceptanceQuestion.model_construct(
+        category="multi_turn", question="first", turns=("second", "third"), tenant_id=1001
+    )
+    ctx = RunContext("demo__d10", 7, date(2026, 6, 30), 1001, 10, "fingerprint")
+    terminal = ["rejected", "needs_clarification", "completed"][stop]
+    responses = [
+        QueryResponse.model_validate(
+            dict(
+                query_id=f"q{i}",
+                trace_id=f"trace{i}",
+                metadata_release_id=7,
+                status=terminal if i == stop else "completed",
+                plan_mode="IR",
+                certified=True,
+                sql=None,
+                columns=["n"],
+                data=[[i]],
+            )
+        )
+        for i in range(stop + 1)
+    ]
+    with (
+        patch("text2sql.evaluation.predictors.agent.get_settings") as settings,
+        patch("text2sql.evaluation.predictors.agent.session_scope") as scope,
+        patch("text2sql.evaluation.predictors.agent.load_bundle") as load,
+        patch("text2sql.evaluation.predictors.agent.run_query", return_value=responses[0]) as query,
+        patch(
+            "text2sql.conversation.service.continue_query", create=True, side_effect=responses[1:]
+        ) as follow,
+    ):
+        settings.return_value = get_settings().model_copy(
+            update=dict(
+                env="test",
+                datasource_id="demo",
+                tenant_db_urls={"1001": "fixture"},
+                eval_tenant_db_urls={"1001": "fixture"},
+            )
+        )
+        load.return_value.datasource_id = ctx.datasource_id
+        load.return_value.snapshot.target_key.return_value = "mysql57"
+        session = scope.return_value.__enter__.return_value
+        session.get.return_value = QueryExecution(
+            query_id=f"q{stop}", trace_id=f"trace{stop}", tenant_id=1001, principal_id=0
+        )
+        pred = AgentPredictor().predict(EvalItem(question, "mysql57"), ctx)
+    assert pred.behavior == expected
+    assert pred.query_id == f"q{stop}"
+    assert pred.result == (ResultSet(("n",), ((2,),)) if stop == 2 else None)
+    principal = Principal(0, "eval", 1001, "analyst")
+    request, actor = query.call_args.args
+    assert request.question == "first" and actor == principal
+    pinned = dict(
+        release_id=7,
+        as_of=ctx.as_of,
+        evaluation_fingerprint="fingerprint",
+        allow_distractor_release=True,
+    )
+    assert query.call_args.kwargs == dict(start_conversation=True, **pinned)
+    assert follow.call_count == stop
+    for i, call in enumerate(follow.call_args_list):
+        assert call.args == (
+            f"q{i}",
+            ContinueRequest(message=question.turns[i], options=request.options),
+            principal,
+        )
+        assert call.kwargs == pinned
 
 
 @pytest.mark.parametrize("empty_result", [True, False])
-def test_runner_never_executes_agent_text(empty_result: bool) -> None:
+@pytest.mark.parametrize("name", ["acc_001", "acc_042"])
+def test_runner_never_executes_agent_text(empty_result: bool, name: str) -> None:
     from pathlib import Path
     from unittest.mock import Mock
 
@@ -60,7 +128,7 @@ def test_runner_never_executes_agent_text(empty_result: bool) -> None:
     import yaml
 
     question = AcceptanceQuestion.model_validate(
-        yaml.safe_load((root / "questions" / "acc_001.yaml").read_text())
+        yaml.safe_load((root / "questions" / f"{name}.yaml").read_text())
     )
     run = EvalRun(id=1, datasource_id="demo", release_id=1, distractors=0)
     empty = ResultSet(("work_order_count",), ())

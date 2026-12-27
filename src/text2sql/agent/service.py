@@ -1,10 +1,12 @@
 """Authenticated, synchronous product queries with one release and trace per call."""
 
+from __future__ import annotations
+
 import re
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from time import monotonic
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -21,6 +23,8 @@ from text2sql.agent.store import (
     retrieval_evidence,
 )
 from text2sql.clarify.ambiguity import Clarification
+from text2sql.conversation.adjustments import Adjustment
+from text2sql.conversation.store import attach_turn
 from text2sql.core.config import get_settings
 from text2sql.core.errors import INTERNAL_ERROR, VALIDATION_ERROR, AppError
 from text2sql.db.system import session_scope
@@ -41,6 +45,9 @@ from text2sql.release.bundle import load_active_bundle, load_bundle
 from text2sql.security.access import allowed_tables
 from text2sql.security.principals import Principal
 
+if TYPE_CHECKING:
+    from text2sql.conversation.service import ContinueRequest
+
 
 class QueryOptions(BaseModel, extra="forbid"):
     auto_execute: bool = True
@@ -59,7 +66,7 @@ class QueryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     datasource_id: str
     question: str = Field(min_length=1, max_length=1000)
-    conversation_id: str | None = Field(default=None, max_length=40)
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=40)
     options: QueryOptions = Field(default_factory=QueryOptions)
 
 
@@ -79,6 +86,8 @@ type TerminalStatus = Literal["completed", "needs_clarification", "rejected", "f
 
 
 class QueryResponse(BaseModel):
+    adjustments: list[Adjustment] = []
+    conversation_id: str | None = None
     query_id: str
     status: TerminalStatus
     metadata_release_id: int | None
@@ -123,6 +132,7 @@ def _finish(
         )
     query.warnings = list(dict.fromkeys([*state.get("warnings", ()), *query.warnings]))
     response = QueryResponse(
+        conversation_id=query.conversation_id,
         query_id=query.query_id,
         status=cast(TerminalStatus, query.status),
         metadata_release_id=query.release_id,
@@ -137,6 +147,7 @@ def _finish(
         trace_id=query.trace_id,
     )
     if query.status == "completed":
+        response.adjustments = state.get("adjustments", [])
         response.lineage = list(state["compiled"].query.lineage)
         if data := state.get("execution"):
             response.execution = ExecutionInfo(
@@ -161,6 +172,8 @@ def run_query(
     release_id: int | None = None,
     initial_ir: QueryIR | None = None,
     parent_query_id: str | None = None,
+    start_conversation: bool = False,
+    followup: ContinueRequest | None = None,
     allow_distractor_release: bool = False,
     evaluation_fingerprint: str | None = None,
 ) -> QueryResponse:
@@ -184,6 +197,8 @@ def run_query(
             release_id,
             initial_ir,
             parent_query_id,
+            start_conversation,
+            followup,
             trace,
             allow_distractor_release,
             evaluation_fingerprint,
@@ -205,6 +220,8 @@ def _run(
     release_id: int | None,
     initial_ir: QueryIR | None,
     parent_query_id: str | None,
+    start_conversation: bool,
+    followup: ContinueRequest | None,
     trace: str,
     allow_distractor_release: bool,
     evaluation_fingerprint: str | None,
@@ -223,8 +240,10 @@ def _run(
             trace,
             auto_execute=options.auto_execute,
         )
-        query.conversation_id = request.conversation_id
-        query.parent_query_id = parent_query_id
+        query.explain_sql = options.explain_sql
+        parent = None
+        if start_conversation or request.conversation_id is not None or parent_query_id is not None:
+            parent = attach_turn(session, query, request.conversation_id, parent_query_id)
         query_id = query.query_id
 
     try:
@@ -234,6 +253,8 @@ def _run(
             day,
             release_id,
             initial_ir,
+            parent,
+            followup,
             query_id,
             started,
             started_at,
@@ -259,6 +280,8 @@ def _dispatch(
     day: date,
     release_id: int | None,
     initial_ir: QueryIR | None,
+    parent: QueryExecution | None,
+    followup: ContinueRequest | None,
     query_id: str,
     started: float,
     started_at: datetime,
@@ -343,6 +366,20 @@ def _dispatch(
                 repair_category=event.repair_category,
             )
 
+    def prepare(current: CompileContext) -> QueryIR | None:
+        # The graph supplies its projected catalog. The edit task shares this
+        # turn's deadline, provider budget and trace with normal understanding.
+        from text2sql.conversation.edit_understanding import resolve_followup
+        from text2sql.conversation.service import validate_parent
+
+        if parent is None or followup is None:
+            raise AppError(VALIDATION_ERROR, "缺少上一轮查询", 422)
+        if parent.status in {"completed", "needs_clarification"}:
+            validate_parent(
+                parent, principal, current, synthetic=evaluation_fingerprint is not None
+            )
+        return resolve_followup(followup, parent, current, provider)
+
     gateway: Gateway
     if evaluation_fingerprint is not None:
         from text2sql.evaluation.fallback import SyntheticGateway
@@ -360,6 +397,8 @@ def _dispatch(
             request.question,
             initial_ir=initial_ir,
             permitted_tables=permitted,
+            prepare=prepare if followup is not None else None,
+            manual_action=followup is not None and followup.message is None,
             auto_execute=options.auto_execute,
             observe=observe,
         )

@@ -9,6 +9,7 @@ from text2sql.llm.base import LLMTask
 
 _FILES: dict[LLMTask, str] = {
     "understand": "understanding.yaml",
+    "edit_ir": "edit_ir.yaml",
     "fallback_sql": "fallback_sql.yaml",
     "repair_ir": "repair_ir.yaml",
     "repair_sql": "repair_sql.yaml",

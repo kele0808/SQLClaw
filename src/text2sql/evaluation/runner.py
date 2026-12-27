@@ -74,7 +74,9 @@ def _evaluate(
     match: bool | None = None
     pred = Prediction("SKIPPED")
     try:
-        if target in q.targets and (q.category != "multi_turn" or predictor.name == "gold_ir"):
+        if target in q.targets and (
+            q.category != "multi_turn" or predictor.name in {"gold_ir", "agent"}
+        ):
             gold = (
                 executor.execute(q.tenant_id, q.sql_for(target))
                 if q.expected_behavior == "ANSWER"

@@ -16,6 +16,7 @@ from text2sql.agent.results import ResultReport, describe_result
 from text2sql.agent.sampling import sample
 from text2sql.agent.visibility import TableScope
 from text2sql.clarify.ambiguity import Clarification, clarify, clarify_plan
+from text2sql.conversation.adjustments import Adjustment, suggest
 from text2sql.core.errors import AGENT_DEADLINE_EXCEEDED, INTERNAL_ERROR, OUT_OF_COVERAGE, AppError
 from text2sql.db.system import session_scope
 from text2sql.execution.errors import GatewayError
@@ -30,6 +31,7 @@ from text2sql.security.principals import Principal
 class WorkflowState(TypedDict, total=False):
     status: Literal["running", "rejected", "failed", "needs_clarification", "completed"]
     retrieval: RetrievalResult
+    adjustments: list[Adjustment]
     agreement: float
     ir: QueryIR
     compiled: Compiled
@@ -68,13 +70,16 @@ def run_workflow(
     question: str,
     *,
     permitted_tables: frozenset[str] | None = None,
+    prepare: Callable[[CompileContext], QueryIR | None] | None = None,
     initial_ir: QueryIR | None = None,
+    manual_action: bool = False,
     auto_execute: bool = True,
     observe: Callable[[NodeEvent], None] | None = None,
 ) -> WorkflowState:
     """Keep query resources in a per-invocation closure, never in graph state."""
     budget: QueryBudget = provider.budget
-    repairs = RepairBudget()
+    # A button click must not trigger a model rewrite or a remote explanation.
+    repairs = RepairBudget(limit=0) if manual_action else RepairBudget()
     scope = TableScope(ctx.bundle, permitted_tables) if permitted_tables is not None else None
     if scope and not scope.tables:
         return {
@@ -148,7 +153,11 @@ def run_workflow(
                 "status": "rejected" if denied else "failed",
                 "error": AppError(failure.code, failure.message, 403 if denied else 422),
             }
-        return {"ir": outcome.ir, "compiled": outcome}
+        return {
+            "ir": outcome.ir,
+            "compiled": outcome,
+            "adjustments": suggest(outcome.ir, ctx) if scope else [],
+        }
 
     def execute(state: WorkflowState) -> WorkflowState:
         result = execute_compiled(
@@ -166,7 +175,11 @@ def run_workflow(
 
     def explain(state: WorkflowState) -> WorkflowState:
         report = describe_result(
-            state["execution"], state["compiled"].query, state["ir"], ctx.bundle, provider=provider
+            state["execution"],
+            state["compiled"].query,
+            state["ir"],
+            ctx.bundle,
+            provider=None if manual_action else provider,
         )
         return {
             "status": "completed",
@@ -223,6 +236,17 @@ def run_workflow(
     graph = StateGraph(WorkflowState)
     steps = [("plan", plan), ("execute", execute), ("explain", explain)]
     initial: WorkflowState = {"status": "running"}
+    if prepare is not None:
+        prepare_turn = prepare
+
+        def edit(state: WorkflowState) -> WorkflowState:
+            proposal = prepare_turn(ctx)
+            return {"ir": proposal} if proposal is not None else {}
+
+        prepared = guarded("edit_ir", edit)(initial)
+        if "error" in prepared:
+            return prepared
+        initial_ir = prepared.get("ir")
     if initial_ir is None:
         steps = [("retrieve", lookup), ("understand", understand), *steps]
     else:

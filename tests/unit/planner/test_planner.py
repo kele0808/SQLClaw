@@ -321,3 +321,11 @@ def test_cost_connection_configuration_fails_closed(ctx: CompileContext) -> None
         checker = CostChecker(settings)
         with pytest.raises(GatewayError, match="TENANT_NOT_CONFIGURED"):
             checker._pool(1001)
+
+
+def test_default_range_survives_replanning_without_trusting_old_text(ctx: CompileContext) -> None:
+    first = plan_query(QueryIR(metrics=["work_order_count"]), ctx)
+    assert isinstance(first, Planned)
+    again = plan_query(first.ir, ctx)
+    assert isinstance(again, Planned)
+    assert [a.type for a in again.ir.assumptions] == [a.type for a in first.ir.assumptions]

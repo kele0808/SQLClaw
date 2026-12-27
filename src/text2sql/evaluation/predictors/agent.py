@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 
 from text2sql.agent.records import QueryExecution, QueryTraceEvent
 from text2sql.agent.service import QueryOptions, QueryRequest, QueryResponse, run_query
+from text2sql.conversation import service as conversation
 from text2sql.core.config import get_settings
 from text2sql.core.errors import OUT_OF_COVERAGE
 from text2sql.db.system import session_scope
@@ -33,8 +34,6 @@ class AgentPredictor:
     name = "agent"
 
     def predict(self, item: EvalItem, ctx: RunContext) -> Prediction:
-        if item.question.category == "multi_turn":
-            return Prediction("SKIPPED")
         settings = get_settings()
         tenant = str(ctx.tenant_id)
         source = settings.datasource_id
@@ -52,18 +51,29 @@ class AgentPredictor:
             bundle = load_bundle(session, ctx.release_id)
             if bundle.datasource_id != expected or bundle.snapshot.target_key() != item.target:
                 raise ValueError("agent evaluation release mismatch")
+        principal = Principal(0, "eval", ctx.tenant_id, "analyst")
+        options = QueryOptions(max_rows=settings.max_rows)
         response = run_query(
-            QueryRequest(
-                datasource_id=source,
-                question=item.question.question,
-                options=QueryOptions(max_rows=settings.max_rows),
-            ),
-            Principal(0, "eval", ctx.tenant_id, "analyst"),
+            QueryRequest(datasource_id=source, question=item.question.question, options=options),
+            principal,
+            start_conversation=bool(item.question.turns),
             release_id=ctx.release_id,
             as_of=ctx.as_of,
             evaluation_fingerprint=ctx.data_fingerprint,
             allow_distractor_release=bool(ctx.distractors),
         )
+        for message in item.question.turns:
+            if response.status != "completed":
+                break
+            response = conversation.continue_query(
+                response.query_id,
+                conversation.ContinueRequest(message=message, options=options),
+                principal,
+                release_id=ctx.release_id,
+                as_of=ctx.as_of,
+                evaluation_fingerprint=ctx.data_fingerprint,
+                allow_distractor_release=bool(ctx.distractors),
+            )
         with session_scope() as session:
             row = session.get(QueryExecution, response.query_id)
             if (

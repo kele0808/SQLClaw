@@ -106,6 +106,7 @@ def verify_access(bundle: ReleaseBundle, gateway: Gateway) -> tuple[Principal, P
         with pytest.raises(GatewayError, match="申请"):
             gateway.execute(replace(request, principal=actor))
 
+    prior = _verify_http_turns(client, user, bundle)
     # Revoke between cost estimation and fetching, with a separate API transaction.
     explain = gateway.cost.explain
 
@@ -124,6 +125,11 @@ def verify_access(bundle: ReleaseBundle, gateway: Gateway) -> tuple[Principal, P
         gateway.execute(request)
     with pytest.raises(GatewayError, match="申请"):
         gateway.check(request)
+    assert client.get(prior, headers=user).status_code == 403
+    with patch("text2sql.agent.service.get_llm_provider") as provider:
+        denied_turn = client.post(prior + "/continue", headers=user, json={"message": "看上个月"})
+        assert denied_turn.json()["error"]["code"] == "TABLE_ACCESS_REQUIRED"
+        provider.assert_not_called()
     assert (
         client.post(
             submit(user, table), headers=reviewer, json={**decision, "action": "DENY"}
@@ -140,3 +146,62 @@ def verify_access(bundle: ReleaseBundle, gateway: Gateway) -> tuple[Principal, P
     )
     client.close()
     return analyst, viewer
+
+
+def _verify_http_turns(client: TestClient, user: dict[str, str], bundle: ReleaseBundle) -> str:
+    """Run three natural-language turns followed by a manual adjustment."""
+    from text2sql.llm.providers.fake import FakeLLM
+
+    providers = [
+        FakeLLM(
+            {
+                "understand": [
+                    '{"intent":"ANALYTICAL_QUERY","ir":{"metrics":["work_order_count"],"dimensions":["channel"]}}'
+                ]
+            }
+        ),
+        FakeLLM(
+            {
+                "edit_ir": [
+                    '{"kind":"EDIT","ops":[{"op":"add_filter","filter":{"dimension":"work_order_status","op":"=","values":["已完成"]}}]}'
+                ]
+            }
+        ),
+        FakeLLM(
+            {
+                "edit_ir": [
+                    '{"kind":"EDIT","ops":[{"op":"set_sort","sort":[{"by":"work_order_count","order":"DESC"}]}]}'
+                ]
+            }
+        ),
+        FakeLLM(),
+    ]
+    base = "/api/v1/query"
+    with patch("text2sql.agent.service.get_llm_provider", side_effect=providers):
+        first = client.post(
+            base,
+            headers=user,
+            json={"datasource_id": bundle.datasource_id, "question": "各渠道工单数"},
+        ).json()
+        assert first["status"] == "completed", first.get("error")
+        current = first
+        for index, message in enumerate(["只看已完成的", "按数量从高到低排序"], 1):
+            url = f"{base}/{current['query_id']}/continue"
+            current = client.post(url, headers=user, json={"message": message}).json()
+            assert current["status"] == "completed", current.get("error")
+            assert current["conversation_id"] == first["conversation_id"]
+            assert "采用默认时间范围" in current["assumptions"]
+            history = client.get(f"{base}/{current['query_id']}", headers=user)
+            assert history.json()["turn_index"] == index, history.text
+        assert "DESC" in current["sql"] and "status" in current["sql"]
+        choice = next(
+            a
+            for a in current["adjustments"]
+            if a["edits"][0].get("time_field") == "t_work_order.complete_time"
+        )
+        adjusted = client.post(
+            f"{base}/{current['query_id']}/continue", headers=user, json={"edits": choice["edits"]}
+        ).json()
+        assert adjusted["status"] == "completed", adjusted.get("error")
+        assert "complete_time" in adjusted["sql"] and not providers[-1].requests
+        return f"{base}/{adjusted['query_id']}"

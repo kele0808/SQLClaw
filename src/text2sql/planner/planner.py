@@ -213,10 +213,18 @@ def plan_query(ir: QueryIR, ctx: CompileContext) -> PlanOutcome:
         return Unsupported("NESTING_TOO_DEEP", "only one nested source is supported")
     ir = ir.model_copy(deep=True)
     resolver = Resolver(ctx)
+    default_range = TimeRange.model_validate(
+        resolver.model.defaults.default_time_range.model_dump()
+    )
+    implicit = ir.time_range is None
     if ir.time_range is None:
-        ir.time_range = TimeRange.model_validate(
-            resolver.model.defaults.default_time_range.model_dump()
-        )
+        ir.time_range = default_range
+    # Planning materializes the default. Preserve its provenance on follow-up
+    # only while it matches this release, and always regenerate the label.
+    inherited = any(a.type == "DEFAULT_TIME_RANGE" for a in ir.assumptions)
+    if implicit or (
+        inherited and ir.time_range.model_copy(update={"time_field": None}) == default_range
+    ):
         resolver.note(
             Assumption(type="DEFAULT_TIME_RANGE", value="采用默认时间范围", source="defaults")
         )

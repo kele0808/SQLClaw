@@ -184,6 +184,7 @@ def verify_agent_predictor(bundle: ReleaseBundle, output: Path) -> None:
     from unittest.mock import patch
 
     from tests.integration.conftest import REPO_ROOT
+    from text2sql.agent.records import QueryExecution
     from text2sql.core.config import get_settings
     from text2sql.evaluation.distractors import build_distractors
     from text2sql.evaluation.models import EvalResult
@@ -208,20 +209,43 @@ def verify_agent_predictor(bundle: ReleaseBundle, output: Path) -> None:
             latency_ms=1,
         )
         fake = FakeLLM({"understand": [reply]})
-        with patch("text2sql.agent.service.get_llm_provider", return_value=fake):
+        providers = [fake]
+        first_turn = (
+            '{"intent":"ANALYTICAL_QUERY","ir":{"metrics":["work_order_count"],'
+            '"dimensions":["channel"],"time_range":{"type":"CALENDAR_TO_DATE","unit":"MONTH"}}}'
+        )
+        for ops in (
+            '{"op":"add_filter","filter":{"dimension":"priority","op":"=","values":["高"]}}',
+            '{"op":"remove_dimension","id":"channel"},{"op":"add_dimension","dimension":{"id":"priority"}}',
+            '{"op":"add_filter","filter":{"dimension":"work_order_status","op":"=","values":["已取消"]}}',
+        ):
+            providers.append(FakeLLM({"understand": [first_turn]}))
+            providers.append(FakeLLM({"edit_ir": ['{"kind":"EDIT","ops":[' + ops + "]}"]}))
+        with patch("text2sql.agent.service.get_llm_provider", side_effect=providers):
             evaluation = run(
                 target=bundle.snapshot.target_key(),
                 root=REPO_ROOT / "benchmarks/acceptance",
                 release_id=release_id,
                 predictor=AgentPredictor(),
-                questions=["acc_001"],
+                questions=["acc_001", "acc_042", "acc_043", "acc_044"],
                 output=output,
                 distractors=count,
             )
         assert evaluation.status == "COMPLETED"
         with session_scope() as session:
-            row = session.scalars(select(EvalResult).filter_by(run_id=evaluation.id)).one()
-            assert row.actual_behavior == "ANSWER" and row.result_match, row.error_category
+            results = session.scalars(select(EvalResult).filter_by(run_id=evaluation.id)).all()
+            assert len(results) == 4
+            for result in results:
+                assert result.actual_behavior == "ANSWER" and result.result_match, (
+                    result.question_id,
+                    result.error_category,
+                    result.compare_reason,
+                )
+                if result.category == "multi_turn":
+                    final = session.get(QueryExecution, result.query_id)
+                    assert final and final.turn_index == 1 and final.parent_query_id
+                    assert final.release_id == release_id and final.trace_id == result.trace_id
+            row = next(result for result in results if result.question_id == "acc_001")
             assert row.ir_field_scores == {"metrics": True, "time": True}
             assert row.candidate_agreement == 1 and row.llm_calls == 1
             assert row.context_tokens == row.llm_input_tokens == 70 and row.llm_output_tokens == 21
@@ -230,7 +254,7 @@ def verify_agent_predictor(bundle: ReleaseBundle, output: Path) -> None:
             assert audit.datasource_id == bundle.datasource_id
             if count:
                 assert load_bundle(session, release_id).datasource_id.endswith("__d10")
-        assert "gold_sql" not in str(fake.requests)
+        assert all("gold_sql" not in str(provider.requests) for provider in providers)
 
 
 def verify_demo_examples(bundle: ReleaseBundle, gateway: Gateway, actor: Principal) -> None:
