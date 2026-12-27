@@ -206,9 +206,9 @@ def analyze_impact(changes: Sequence[SchemaChange], bundle: ReleaseBundle) -> Im
   > 参考：架构 17.2"历史 SQL 依赖变化时标记失效、重新验证"；[WrenAI](https://github.com/Canner/WrenAI) 的 SQL pairs 随 MDL 部署重建索引。
 - 每个影响项调用 `mark_stale(source="SCHEMA_DIFF", change_event_id=…)`（Spec 02）；被删除的表与字段本身也标记。新增类变化不产生 STALE。`COMMENT_CHANGED` 且新注释被注入检测命中时，不产生 STALE，但在变更列表中标出"注释待复核"。
 
-**`metadata_change_event`**：`id`；`datasource_id`；`from_snapshot_id`；`to_snapshot_id`；`kind`；`object_type`；`object_key`；`before JSONB`；`after JSONB`；`breaking BOOLEAN`（是否产生了 STALE）；`created_at`；`trace_id`。迁移给 `metadata_stale_mark.change_event_id` 加外键（Spec 02 预留）。同一对 `(from_snapshot_id, to_snapshot_id)` 重新 Diff 时，先删除旧事件再写入（事件表是可重算的派生数据）。
+**`metadata_change_event`**：`id`；`datasource_id`；`from_snapshot_id`；`to_snapshot_id`；`kind`；`object_type`；`object_key`；`before JSONB`；`after JSONB`；`breaking BOOLEAN`（是否产生了 STALE）；`created_at`；`trace_id`。迁移给 `metadata_stale_mark.change_event_id` 加外键（Spec 02 预留）。同一对 `(from_snapshot_id, to_snapshot_id)` 重新 Diff 时，复用相同事件。人工映射导致变化时，将旧事件标记为 superseded，保留历史引用，未解决的失效标记关联当前事件。
 
-**`metadata_rename_mapping`**：`id`；`datasource_id`；`object_type`；`old_key`；`new_key`；`created_by`；`created_at`。
+**`metadata_rename_mapping`**：`id`；`from_snapshot_id`；`to_snapshot_id`；`datasource_id`；`object_type`；`old_key`；`new_key`；`created_by`；`created_at`。
 
 队列任务 `metadata.sync_and_diff`（payload 同 Spec 02 的 `metadata.sync`）：采集保存快照 → 快照有变化（`unchanged = false`）且存在活跃 release 时执行 Diff、写事件、标记 STALE → 快照有变化时入队 `metadata.value_index`（Spec 02 4.11，`requested_by` 沿用本任务）→ 任务摘要（变更数、STALE 数、受影响样例数、新快照 ID）写入日志（带任务的 `trace_id`）；变更明细通过 `GET /api/v1/metadata/changes` 查询。Spec 01 的 `jobs` 表不存放任务结果，本 Spec 不为此修改队列。
 

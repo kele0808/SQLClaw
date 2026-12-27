@@ -92,6 +92,12 @@ uv run python -m text2sql.metadata values show
 
 只有 `values build` 读取业务行，会把筛选后的值复制到 PostgreSQL。接入真实库前请复核列范围与租户配置。后台任务为 `metadata.sync` 和 `metadata.value_index`。详见[目录使用指南](docs/learning/03-metadata-catalog.md)和[验收记录](docs/plans/02-metadata-acceptance.md)。
 
+## 个人表权限和 Schema 演进
+
+升级到最新迁移后，所有账号的表权限初始为空，包括管理员。租户视图继续隔离数据行。登录后用 `GET /api/v1/access/tables` 查看本人授权情况，用 `POST /api/v1/access/requests` 提交表名和用途。由同租户另一位管理员审批。详见[申请、审批与撤销示例](docs/plans/personal-table-access.md)。
+
+`uv run python -m text2sql.metadata sync-and-diff` 会将当前结构与活跃发布版本比较，并标记失效依赖。管理员可以通过 `GET /api/v1/metadata/changes` 检查历史变化与未解决的标记。确认改名不会转移个人授权。详见[演进与复核指南](docs/plans/09-evolution.md)。
+
 ## 延伸阅读
 
 [架构与路线图](docs/architecture.md) · [实现计划](docs/plans/) · [调研笔记](docs/research/README.md) · [工程笔记](docs/learning/README.md) · [开发检查](AGENTS.md)

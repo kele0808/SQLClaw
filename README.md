@@ -92,6 +92,12 @@ Repeat `sync` to see `unchanged=true`. The sample table has no tenant column, so
 
 Only `values build` reads business rows. It copies selected values to PostgreSQL. Review column eligibility and tenant configuration before using a real database. The worker accepts `metadata.sync` and `metadata.value_index`. See the [catalog guide](docs/learning/03-metadata-catalog.md) and [acceptance checks](docs/plans/02-metadata-acceptance.md) for details.
 
+## Personal access and schema evolution
+
+After migration, everyone starts with no table grants, including admins. Tenant views still enforce row isolation. Use a bearer key with `GET /api/v1/access/tables` to inspect your own grants and `POST /api/v1/access/requests` to submit a table name and reason. A different admin in your tenant must review the request. See the [request and review examples](docs/plans/personal-table-access.md).
+
+Run `uv run python -m text2sql.metadata sync-and-diff` to compare the current schema with the active release. Admins can inspect change events and unresolved dependencies at `GET /api/v1/metadata/changes`. Confirming a rename never transfers personal grants. See the [evolution guide](docs/plans/09-evolution.md).
+
 ## Further reading
 
 [Architecture and roadmap](docs/architecture.md) · [Implementation plans](docs/plans/) · [Research](docs/research/README.md) · [Engineering notes](docs/learning/README.md) · [Development checks](AGENTS.md)

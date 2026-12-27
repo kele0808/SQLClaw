@@ -30,6 +30,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 import text2sql.evaluation.models  # noqa: F401
 import text2sql.graph.records  # noqa: F401
+import text2sql.metadata.evolution.models  # noqa: F401
 import text2sql.semantic.records  # noqa: F401
 from text2sql.db.models.base import Base
 
@@ -353,7 +354,10 @@ class MetadataStaleMark(Base):
     reason_code: Mapped[str] = mapped_column(String(48), nullable=False)
     detail: Mapped[str] = mapped_column(Text, nullable=False)
     source: Mapped[str] = mapped_column(String(16), nullable=False)
-    change_event_id: Mapped[int | None] = mapped_column(BigInteger)
+    change_event_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("metadata_change_event.id", ondelete="SET NULL", name="fk_stale_change_event"),
+    )
     created_at: Mapped[datetime] = _created_at()
     created_by: Mapped[str] = mapped_column(String(128), nullable=False)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

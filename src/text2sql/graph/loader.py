@@ -28,6 +28,12 @@ _FAMILIES = (
 )
 
 
+def compatible_types(left: str, right: str) -> bool:
+    """Use the same families for graph validation and schema drift."""
+    types = {left.lower(), right.lower()}
+    return len(types) == 1 or any(types <= family for family in _FAMILIES)
+
+
 class JoinGraphLoadError(AppError):
     def __init__(self, issues: tuple[LoadIssue, ...]):
         self.issues = issues
@@ -77,10 +83,8 @@ def _issues(snapshot: SchemaSnapshot, e: JoinEdge) -> Iterator[LoadIssue]:
                 yield LoadIssue(e.id, "UNKNOWN_COLUMN", f"{end.table}.{name}")
     for a, b in zip(src.columns, dst.columns, strict=True):
         left, right = snapshot.column(src.table, a), snapshot.column(dst.table, b)
-        if left and right:
-            types = {left.data_type.lower(), right.data_type.lower()}
-            if len(types) > 1 and not any(types <= family for family in _FAMILIES):
-                yield LoadIssue(e.id, "TYPE_INCOMPATIBLE", f"{a} and {b}")
+        if left and right and not compatible_types(left.data_type, right.data_type):
+            yield LoadIssue(e.id, "TYPE_INCOMPATIBLE", f"{a} and {b}")
 
     evidence = set(e.evidence)
     if e.status == "VERIFIED" and (not (e.confirmed_by or "").strip() or not e.confirmed_at):

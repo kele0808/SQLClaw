@@ -19,6 +19,9 @@ from text2sql.db.system import session_scope
 from text2sql.metadata.catalog.repository import latest_snapshot_id, list_snapshots, load_snapshot
 from text2sql.metadata.catalog.value_store import latest_value_build, search_values, value_columns
 from text2sql.metadata.comment_review import comment_hash, record_review, reviewed_comments
+from text2sql.metadata.evolution.diff import RenameMapping
+from text2sql.metadata.evolution.jobs import run_sync_and_diff
+from text2sql.metadata.evolution.store import confirm_rename, reconcile
 from text2sql.metadata.jobs import protect_database_errors, run_sync, run_value_index
 from text2sql.metadata.release import (
     activate_release,
@@ -51,6 +54,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m text2sql.metadata")
     commands = parser.add_subparsers(dest="command", required=True)
 
+    commands.add_parser("sync-and-diff", help="collect and compare with the active release")
+    commands.add_parser("diff", help="recompute changes from the active release")
+    rename = commands.add_parser("rename", help="confirm a removed/added pair for this diff")
+    rename.add_argument("--type", choices=["TABLE", "COLUMN"], required=True)
+    for name in ("old", "new", "by"):
+        rename.add_argument("--" + name, required=True)
     commands.add_parser("sync", help="collect and save a snapshot")
     commands.add_parser("snapshots", help="list the latest 20 snapshots")
 
@@ -249,6 +258,27 @@ def _release(session: Session, datasource_id: str, args: argparse.Namespace) -> 
 
 def _run(args: argparse.Namespace) -> list[str]:
     datasource_id = get_settings().datasource_id
+    if args.command == "rename":
+        with session_scope() as session:
+            confirm_rename(
+                session, datasource_id, RenameMapping(args.type, args.old, args.new), args.by
+            )
+        return ["rename recorded, run diff to recompute"]
+    if args.command in ("sync-and-diff", "diff"):
+        if args.command == "sync-and-diff":
+            diff = run_sync_and_diff("cli")
+        else:
+            with session_scope() as session:
+                diff = reconcile(session, datasource_id, "cli")
+        return [
+            f"snapshot_id={diff.snapshot_id} changes={len(diff.changes)} "
+            f"stale={len(diff.impact.items)} examples={len(diff.impact.affected_examples)}",
+            *(f"{c.kind} {c.object_key}" for c in diff.changes),
+            *(
+                f"example {key} depends on {reason}"
+                for key, reason in diff.impact.affected_examples
+            ),
+        ]
     if args.command == "sync":
         result = run_sync("cli")
         return [
