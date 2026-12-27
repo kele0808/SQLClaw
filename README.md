@@ -5,7 +5,7 @@
 **Schema-aware Text2SQL for MySQL, under development.** SQLClaw starts with what the database can prove about its tables, keys and relationships. The goal is to turn a question into a query whose joins and metrics a reviewer can check.
 
 > [!NOTE]
-> You can inspect immutable snapshots, review flagged comments and search indexed values by tenant. The [local agent](docs/learning/08-agent.md) supports read-only queries and previews. HTTP query routes are pending.
+> You can inspect immutable snapshots, review flagged comments and search indexed values by tenant. The [local agent](docs/learning/08-agent.md) supports read-only queries and previews. The [authenticated query API](docs/learning/10-conversation.md) supports follow-ups, clarification, history and feedback.
 
 ## Why keys matter
 

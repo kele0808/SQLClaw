@@ -19,3 +19,4 @@
 | 07 | [SQL 网关与执行证据](07-gateway.md) | `src/text2sql/sql/validator/`、`src/text2sql/execution/` |
 | 08 | [从问题到澄清](08-agent.md) | `src/text2sql/llm/`、`retrieval/`、`agent/`、`clarify/` |
 | 09 | [表改名、重建和权限撤销](09-access-and-evolution.md) | `src/text2sql/security/access.py`、`agent/visibility.py`、`metadata/evolution/` |
+| 10 | [多轮修改与追踪](10-conversation.md) | `src/text2sql/conversation/`、`api/routes/` |
