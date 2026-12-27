@@ -1,0 +1,16 @@
+example:
+  id: ex_resolved_channel_priority
+  question: 本季度实际完成的工单按渠道和优先级交叉统计各有多少张？
+  ir:
+    metrics:
+    - completed_work_order_count
+    time_range:
+      type: CALENDAR_TO_DATE
+      unit: QUARTER
+    dimensions:
+    - channel
+    - priority
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: '2026-12-27'
+  status: VERIFIED

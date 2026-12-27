@@ -1,0 +1,16 @@
+example:
+  id: ex_duration_status
+  question: 最近九十天创建的工单，按当前状态汇总总处理时长。
+  ir:
+    metrics:
+    - total_process_duration
+    time_range:
+      type: RELATIVE
+      unit: DAY
+      value: 90
+    dimensions:
+    - work_order_status
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: '2026-12-27'
+  status: VERIFIED

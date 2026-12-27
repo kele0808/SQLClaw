@@ -1,0 +1,16 @@
+example:
+  id: ex_process_department
+  question: 上个月各操作人所在部门的处理记录有多少条？
+  ir:
+    metrics:
+    - process_record_count
+    time_range:
+      type: PREVIOUS_PERIOD
+      unit: MONTH
+    dimensions:
+    - id: department
+      join_role: OPERATOR_DEPARTMENT
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: '2026-12-27'
+  status: VERIFIED

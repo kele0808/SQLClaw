@@ -1,0 +1,22 @@
+example:
+  id: ex_process_transfers
+  question: 最近七天每天发生了多少次转派？
+  ir:
+    metrics:
+    - process_record_count
+    time_range:
+      type: RELATIVE
+      unit: DAY
+      value: 7
+    dimensions:
+    - id: time
+      grain: DAY
+    filters:
+    - dimension: process_action
+      op: '='
+      values:
+      - transfer
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: '2026-12-27'
+  status: VERIFIED

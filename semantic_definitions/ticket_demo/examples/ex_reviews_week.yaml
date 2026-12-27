@@ -1,0 +1,14 @@
+example:
+  id: ex_reviews_week
+  question: 上周收到的评价共几条，平均打了几分？
+  ir:
+    metrics:
+    - satisfaction_count
+    - avg_satisfaction_score
+    time_range:
+      type: PREVIOUS_PERIOD
+      unit: WEEK
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: '2026-12-27'
+  status: VERIFIED

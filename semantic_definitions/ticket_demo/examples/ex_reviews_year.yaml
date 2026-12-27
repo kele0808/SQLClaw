@@ -1,0 +1,16 @@
+example:
+  id: ex_reviews_year
+  question: 今年至今每月收到的评价平均得分是多少？
+  ir:
+    metrics:
+    - avg_satisfaction_score
+    time_range:
+      type: CALENDAR_TO_DATE
+      unit: YEAR
+    dimensions:
+    - id: time
+      grain: MONTH
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: '2026-12-27'
+  status: VERIFIED

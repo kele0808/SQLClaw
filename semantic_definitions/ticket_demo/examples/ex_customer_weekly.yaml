@@ -1,0 +1,17 @@
+example:
+  id: ex_customer_weekly
+  question: 2024 年第一季度每周新增多少家客户？
+  ir:
+    metrics:
+    - customer_count
+    time_range:
+      type: ABSOLUTE
+      start: '2024-01-01'
+      end: '2024-04-01'
+    dimensions:
+    - id: time
+      grain: WEEK
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: '2026-12-27'
+  status: VERIFIED

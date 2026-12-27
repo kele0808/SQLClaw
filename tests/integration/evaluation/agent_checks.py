@@ -232,3 +232,24 @@ def verify_agent_predictor(bundle: ReleaseBundle, output: Path) -> None:
             if count:
                 assert load_bundle(session, release_id).datasource_id.endswith("__d10")
         assert "gold_sql" not in str(fake.requests)
+
+
+def verify_demo_examples(bundle: ReleaseBundle, gateway: Gateway) -> None:
+    """Validate each demo example against the tenant view, not only the compiler."""
+    from uuid import uuid4
+
+    from text2sql.sql.generator.compiler import compile_ir
+
+    ctx = CompileContext(bundle, StaleSet(frozenset()), date(2026, 6, 30), 100)
+    actor = Principal(1, "fixture", 1001, "analyst")
+    examples = bundle.semantic.examples()
+    assert len(examples) >= 15
+    for example in examples:
+        outcome = compile_ir(QueryIR.model_validate(example.ir), ctx)
+        assert isinstance(outcome, Compiled), example.id
+        result = execute_compiled(outcome, ctx, gateway, actor, uuid4().hex, auto_execute=True)
+        assert isinstance(result, ExecutionResult)
+        report = describe_result(result, outcome.query, outcome.ir, bundle)
+        assert report.lineage and report.label, example.id
+        assert not result.truncated and result.row_count > 0, example.id
+        assert not any("DUPLICATE_GROUP" in warning for warning in report.warnings), example.id

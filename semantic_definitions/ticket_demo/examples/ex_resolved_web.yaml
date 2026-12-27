@@ -1,0 +1,22 @@
+example:
+  id: ex_resolved_web
+  question: 最近四周每天实际完成了多少张网页渠道的工单？
+  ir:
+    metrics:
+    - completed_work_order_count
+    time_range:
+      type: RELATIVE
+      unit: DAY
+      value: 28
+    dimensions:
+    - id: time
+      grain: DAY
+    filters:
+    - dimension: channel
+      op: '='
+      values:
+      - web
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: '2026-12-27'
+  status: VERIFIED

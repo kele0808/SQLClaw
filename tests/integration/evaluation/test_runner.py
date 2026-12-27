@@ -14,6 +14,7 @@ from tests.integration.conftest import REPO_ROOT, require_env
 from tests.integration.evaluation.agent_checks import (
     verify_agent_predictor,
     verify_compiled_execution,
+    verify_demo_examples,
 )
 from tests.integration.evaluation.compiler_checks import verify_windows_and_nested
 from tests.integration.evaluation.fallback_checks import verify_fallback
@@ -159,6 +160,7 @@ def test_gold_roundtrip_and_changed_fingerprint(
     gateway = Gateway(settings)
     try:
         verify_compiled_execution(bundle, gateway)
+        verify_demo_examples(bundle, gateway)
         request = ExecutionRequest(
             "SELECT id FROM t_work_order ORDER BY id",
             Principal(1, "fixture", 1001, "analyst"),

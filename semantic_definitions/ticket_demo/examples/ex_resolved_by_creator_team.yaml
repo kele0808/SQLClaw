@@ -1,0 +1,16 @@
+example:
+  id: ex_resolved_by_creator_team
+  question: 按创建人所在部门统计上季度实际完成的工单数量。
+  ir:
+    metrics:
+    - completed_work_order_count
+    time_range:
+      type: PREVIOUS_PERIOD
+      unit: QUARTER
+    dimensions:
+    - id: department
+      join_role: CREATOR_DEPARTMENT
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: '2026-12-27'
+  status: VERIFIED

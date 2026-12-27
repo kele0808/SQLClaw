@@ -1,0 +1,15 @@
+example:
+  id: ex_duration_priority
+  question: 上周创建的工单按优先级汇总处理时长，单位为秒。
+  ir:
+    metrics:
+    - total_process_duration
+    time_range:
+      type: PREVIOUS_PERIOD
+      unit: WEEK
+    dimensions:
+    - priority
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: '2026-12-27'
+  status: VERIFIED

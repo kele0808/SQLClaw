@@ -1,0 +1,21 @@
+example:
+  id: ex_process_replies
+  question: 今年每个月有多少条回复记录？
+  ir:
+    metrics:
+    - process_record_count
+    time_range:
+      type: CALENDAR_TO_DATE
+      unit: YEAR
+    dimensions:
+    - id: time
+      grain: MONTH
+    filters:
+    - dimension: process_action
+      op: '='
+      values:
+      - reply
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: '2026-12-27'
+  status: VERIFIED

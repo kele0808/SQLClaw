@@ -1,0 +1,15 @@
+example:
+  id: ex_customer_industry_mix
+  question: 全部客户按行业分别有多少家？
+  ir:
+    metrics:
+    - customer_count
+    time_range:
+      type: ALL
+    dimensions:
+    - id: industry
+      join_role: CUSTOMER_INDUSTRY
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: '2026-12-27'
+  status: VERIFIED

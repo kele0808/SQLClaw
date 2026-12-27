@@ -1,0 +1,18 @@
+example:
+  id: ex_reviews_daily
+  question: 近两周每天收到多少条评价，平均满意度是多少？
+  ir:
+    metrics:
+    - satisfaction_count
+    - avg_satisfaction_score
+    time_range:
+      type: RELATIVE
+      unit: DAY
+      value: 14
+    dimensions:
+    - id: time
+      grain: DAY
+  owner: demo-definer
+  reviewer: demo-reviewer
+  reviewed_at: '2026-12-27'
+  status: VERIFIED
