@@ -129,3 +129,71 @@ def test_completed_result_persists_only_metadata(migrated_db: Engine) -> None:
         assert saved.sql == data.executed_sql and saved.row_count == 1 and saved.truncated
         assert saved.lineage[0]["metadata_release_id"] == 1 and saved.assumption_label == "公开口径"
         assert "secret-row" not in str(vars(saved))
+
+
+def test_context_crash_closes_query_without_raw_text(migrated_db: Engine) -> None:
+    from unittest.mock import patch
+
+    from text2sql.agent.records import QueryExecution
+    from text2sql.agent.service import QueryRequest, run_query
+    from text2sql.core.config import get_settings
+
+    request = QueryRequest(datasource_id=get_settings().datasource_id, question="工单量")
+    with patch(
+        "text2sql.agent.service.load_active_bundle", side_effect=RuntimeError("secret-driver-text")
+    ):
+        result = run_query(request, Principal(1, "user", 1001, "analyst"))
+    assert result.status == "failed" and result.error and result.error.code == "INTERNAL_ERROR"
+    assert "secret-driver-text" not in str(result)
+    with Session(migrated_db) as session:
+        saved = session.get(QueryExecution, result.query_id)
+        assert saved and saved.finished_at and saved.status == "failed"
+        assert "secret-driver-text" not in str(vars(saved))
+
+
+@pytest.mark.parametrize("failure", ["provider", "observer", "close"])
+def test_service_infrastructure_error_has_terminal_record(
+    migrated_db: Engine, failure: str
+) -> None:
+    from contextlib import ExitStack
+    from typing import Any
+    from unittest.mock import Mock, patch
+
+    from text2sql.agent import service
+    from text2sql.agent.records import QueryExecution
+    from text2sql.agent.service import QueryRequest, run_query
+    from text2sql.agent.store import record_node
+    from text2sql.core.config import get_settings
+    from text2sql.execution.gateway import Gateway
+    from text2sql.planner.query_ir import QueryIR
+    from text2sql.release.bundle import ReleaseBundle
+
+    source = get_settings().datasource_id
+    request = QueryRequest(datasource_id=source, question="范围外")
+    bundle = Mock(spec=ReleaseBundle, datasource_id=source, release_id=1)
+    error = RuntimeError("secret-internal-detail")
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(service, "load_active_bundle", return_value=bundle))
+        if failure == "provider":
+            stack.enter_context(patch.object(service, "get_llm_provider", side_effect=error))
+        elif failure == "close":
+            stack.enter_context(patch.object(Gateway, "close", side_effect=error))
+        else:
+            original = record_node
+
+            def fail_plan(*args: Any, **kwargs: Any) -> None:
+                if args[2] == "plan":
+                    raise error
+                original(*args, **kwargs)
+
+            stack.enter_context(patch.object(service, "record_node", side_effect=fail_plan))
+        result = run_query(
+            request,
+            Principal(1, "user", 1001, "analyst"),
+            initial_ir=QueryIR(metrics=[], plan_mode="FALLBACK_SQL"),
+        )
+    assert result.error and result.error.code == "INTERNAL_ERROR" and not result.data
+    with Session(migrated_db) as session:
+        saved = session.get(QueryExecution, result.query_id)
+        assert saved and saved.finished_at and saved.status == "failed"
+        assert "secret-internal-detail" not in str(vars(saved))

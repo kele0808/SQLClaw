@@ -2,10 +2,12 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from time import monotonic
 from types import MappingProxyType
 from typing import Literal
 
 from text2sql.core.config import Settings
+from text2sql.execution.errors import GatewayError
 from text2sql.metadata.stale import StaleSet
 from text2sql.release.bundle import ReleaseBundle
 from text2sql.security.principals import Principal
@@ -29,6 +31,16 @@ class ExecutionRequest:
     # Trusted retrieval scope. Empty defaults deny every business object.
     allowed_tables: frozenset[str] = frozenset()
     allowed_edges: frozenset[str] = frozenset()
+    deadline_monotonic: float | None = None
+
+    def timeout(self, limit: float) -> float:
+        """Cap each phase separately so EXPLAIN consumes part of the SELECT budget."""
+        if self.deadline_monotonic is None:
+            return limit
+        remaining = self.deadline_monotonic - monotonic()
+        if remaining <= 0:
+            raise GatewayError("TIMEOUT", "EXECUTION", "查询已超时")
+        return min(limit, remaining)
 
 
 @dataclass(frozen=True)

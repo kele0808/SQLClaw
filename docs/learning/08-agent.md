@@ -1,6 +1,6 @@
 # 从问题理解到可追溯的查询结果
 
-本页解释 [Spec 08](../specs/08-agent.md) 的独立模块。当前 API 仍挂载 echo。下面的测试可直接验证检索、模型调用、规划投票、实体查找、澄清、修复与结果解释，不依赖公开模型服务。
+本页解释 [Spec 08](../specs/08-agent.md) 的本地查询流程。临时 echo 接口已移除。下面的测试可直接验证检索、模型调用、规划投票、实体查找、澄清、修复与结果解释，不依赖公开模型服务。
 
 ## 例子：本月按处理人统计工单量
 
@@ -135,3 +135,45 @@ FROM query_audit WHERE query_id = :'query_id' ORDER BY id;
 预检通过时保留网关限定后的 SQL 和口径，row_count 为 NULL。执行成功但没有命中时 row_count 为 0。完整数据只在同步调用栈返回。[存储集成测试](../../tests/integration/agent/test_store.py) 给结果行和生成解释放入同一个标记，再从新会话重新读取主表，确认标记未被复制。检索命中只记录列键。主记录中的问题、IR、澄清选项和 SQL 仍需按租户与身份保护，不可当成公开日志。
 
 参考 [PostgreSQL 行锁](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS) 与 [SQLAlchemy Session.get](https://docs.sqlalchemy.org/en/20/orm/session_api.html#sqlalchemy.orm.Session.get)。前者解释锁何时释放，后者说明 populate_existing 如何绕开身份映射的旧值。
+
+## 通过本地命令执行一次预检
+
+仅限已有系统库访问权的本地操作人员使用。先迁移到 0008，确保数据源有活跃发布、启用的身份、匹配的租户只读连接和独立 EXPLAIN 连接。示例中的 demo-user 需要换成已存在的身份。命令行用身份表决定角色和租户，不能作为面向用户的认证接口。
+
+```bash
+uv run python -m text2sql.agent ask --help
+uv run python -m text2sql.agent ask "本月工单量" --user demo-user --as-of 2026-06-30 --dry-run
+```
+
+默认 fake 供应商需要测试代码注入脚本。空脚本会返回 LLM_UNAVAILABLE。要在线提问需配置已获准使用的模型服务。预检仍要理解问题、编译、校验和执行 EXPLAIN，涉及实体时也会进行授权的候选查找。去掉 --dry-run 才执行最终统计查询。终端最多展示前 20 行，execution.row_count 与 truncated 保留网关语义。问题和 SQL 可能含业务信息，请勿将完整输出贴入公共 issue。
+
+### 节点与终止条件
+
+[查询服务](../../src/text2sql/agent/service.py) 在入口建立主记录并固定发布版本。[图](../../src/text2sql/agent/graph.py) 通过条件边连接检索、理解、规划、执行和解释。每次提问构建独立的运行环境，模型、会话与连接池都不进入图状态。角色不明会返回澄清。后续传入修改后的完整 IR 时直接进入规划，仍要检查当前用户、发布版本和 STALE。
+
+每次模型尝试只计入所属节点。一个节点可能对应多条事件。网关按绝对截止时间在排队、EXPLAIN、SELECT 前分别计算剩余时间，图在节点返回后再次检查。连接建立、驱动清理和审计提交仍可能占用额外时间，因此截止时间限制结果是否可交付，并不保证进程在该时刻停止。失败时服务另开短事务结束主记录。如果系统库也不可用，调用方只能收到脱敏错误。
+
+### 无需线上模型的验证方式
+
+在测试专用 Compose 环境执行下列命令。集成套件会重建演示数据。脚本模型固定返回工单量 IR，测试比较服务返回值与同一版本的编译执行结果，并检查关闭 explain_sql 后，响应隐藏 SQL、审计仍可关联。
+
+```bash
+uv run pytest tests/unit/agent tests/security/test_nl_injection.py -q
+set -a
+source .env.example
+set +a
+export T2S_TEST_SEED_DEMO=1
+uv run pytest -m integration tests/integration/agent tests/integration/evaluation/test_runner.py -q
+```
+
+进一步阅读可参考 [LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api) 的状态更新和条件边，以及 [SQLAlchemy 事务管理](https://docs.sqlalchemy.org/en/20/orm/session_transaction.html)。这套联调覆盖固定模型输出后的系统行为，模型对业务问题的理解准确率仍待独立评测。
+
+### 将查询导出为本地 DRAFT
+
+```bash
+uv run python -m text2sql.agent export-example "$QUERY_ID" --by "$AUTHOR"
+```
+
+使用已实际执行并完成的 IR 查询 ID。--by 填写样例作者，不承担身份验证。工具仅供持有本地系统库权限的维护者使用。输出文件位于配置的语义目录下的 examples/ex_<查询 ID>.yaml。重复执行不会覆盖原文件。预检、失败、兜底或其他数据源的查询无法导出。
+
+导出逻辑逐层遍历 source.ir，去掉假设、旧澄清和兜底说明，根据绑定版本中的实体定义清空实体过滤值，并清空展示标签。原始问题和其他过滤字面量会保留。**这份草稿仍可能包含客户名称、业务标识或其他敏感信息。** 共享前先人工改写问题并逐项检查过滤条件，再核对业务定义、验收题重复风险与审核人。DRAFT 不参与检索。导出不会自动提交文件，也不会更改原查询。

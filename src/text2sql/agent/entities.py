@@ -2,13 +2,14 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from time import monotonic
 
 from sqlalchemy.orm import Session
 from sqlglot import exp, parse_one
 
 from text2sql.agent.understanding import EntityMention
 from text2sql.core.config import get_settings
-from text2sql.core.errors import NOT_FOUND, VALIDATION_ERROR, AppError
+from text2sql.core.errors import AGENT_DEADLINE_EXCEEDED, NOT_FOUND, VALIDATION_ERROR, AppError
 from text2sql.execution.gateway import Gateway
 from text2sql.metadata.catalog.value_store import search_values
 from text2sql.planner.context import CompileContext
@@ -51,6 +52,8 @@ class EntityResolver:
         principal: Principal,
         query_id: str,
         question: str,
+        *,
+        deadline_monotonic: float | None = None,
     ):
         self.ctx = ctx
         self.session = session
@@ -58,9 +61,12 @@ class EntityResolver:
         self.principal = principal
         self.query_id = query_id
         self.question = question
+        self.deadline_monotonic = deadline_monotonic
         self._cache: dict[tuple[str, str], tuple[Entity, ...]] = {}
 
     def lookup(self, mention: EntityMention) -> tuple[Entity, ...]:
+        if self.deadline_monotonic is not None and monotonic() >= self.deadline_monotonic:
+            raise AppError(AGENT_DEADLINE_EXCEEDED, "查询已超时", 504)
         key = (mention.dimension, mention.text)
         if key not in self._cache:
             self._cache[key] = self._fetch(mention)
@@ -130,7 +136,14 @@ class EntityResolver:
         sql = query.order_by(pk).limit(maximum + 1).sql(dialect="mysql")
         result = self.gateway.execute(
             ExecutionRequest(
-                sql, self.principal, self.ctx.bundle, self.ctx.stale, "IR", self.query_id, maximum
+                sql,
+                self.principal,
+                self.ctx.bundle,
+                self.ctx.stale,
+                "IR",
+                self.query_id,
+                maximum,
+                deadline_monotonic=self.deadline_monotonic,
             )
         )
         if not result.rows:

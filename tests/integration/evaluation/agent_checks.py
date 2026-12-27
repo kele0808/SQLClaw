@@ -97,3 +97,84 @@ def _verify_query(bundle: ReleaseBundle, gateway: Gateway, trace_id: str) -> Non
         ]
         assert all(row.trace_id == trace_id for row in events)
         assert events[-1].id == data.audit_id
+    _verify_service(bundle, actor, trace_id, data.rows)
+
+
+def _verify_service(
+    bundle: ReleaseBundle, actor: Principal, trace_id: str, expected: tuple[tuple[object, ...], ...]
+) -> None:
+    from unittest.mock import patch
+
+    from text2sql.agent.service import QueryOptions, QueryRequest, run_query
+
+    provider = FakeLLM(
+        {
+            "understand": [
+                '{"intent":"ANALYTICAL_QUERY","ir":{"metrics":["work_order_count"],"time_range":{"type":"ALL"}}}'
+            ]
+        }
+    )
+    request = QueryRequest(
+        datasource_id=bundle.datasource_id,
+        question="所有工单量",
+        options=QueryOptions(explain_sql=False, max_rows=10),
+    )
+    with patch("text2sql.agent.service.get_llm_provider", return_value=provider):
+        response = run_query(request, actor, release_id=bundle.release_id, as_of=date(2026, 6, 30))
+    assert response.status == "completed", response.error
+    assert response.data == [list(row) for row in expected]
+    assert response.trace_id == trace_id and response.sql is None
+    with session_scope() as session:
+        from text2sql.agent.records import QueryExecution
+
+        query = session.get(QueryExecution, response.query_id)
+        assert query and query.status == "completed" and query.llm_calls == 1
+        audit = session.scalars(select(QueryAudit).filter_by(query_id=response.query_id)).one()
+        assert query.sql == audit.executed_sql and audit.trace_id == trace_id
+        events = session.scalars(
+            select(QueryTraceEvent)
+            .filter_by(query_id=response.query_id)
+            .order_by(QueryTraceEvent.seq)
+        ).all()
+        assert [e.node for e in events] == [
+            "load_context",
+            "retrieve",
+            "understand",
+            "plan",
+            "execute",
+            "explain",
+        ]
+        assert all(e.trace_id == trace_id for e in events)
+        assert [e.llm_task for e in events if e.llm_task] == ["understand"]
+    preview = run_query(
+        QueryRequest(
+            datasource_id=bundle.datasource_id,
+            question="预检",
+            options=QueryOptions(auto_execute=False),
+        ),
+        actor,
+        release_id=bundle.release_id,
+        initial_ir=QueryIR(metrics=["work_order_count"]),
+    )
+    assert preview.status == "completed" and preview.sql and preview.assumption_label
+    assert not preview.execution and not preview.data
+    _verify_export(response.query_id, preview.query_id)
+
+
+def _verify_export(completed: str, preview: str) -> None:
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+
+    import yaml
+
+    from text2sql.agent.cli import main
+    from text2sql.core.config import get_settings
+    from text2sql.semantic.models import ExampleDef
+
+    with TemporaryDirectory() as tmp, patch.object(get_settings(), "semantic_dir", Path(tmp)):
+        assert main(["export-example", preview, "--by", "fixture"]) != 0
+        assert main(["export-example", completed, "--by", "fixture"]) == 0
+        (path,) = (Path(tmp) / "examples").glob("*.yaml")
+        example = ExampleDef.model_validate(yaml.safe_load(path.read_text())["example"])
+        assert example.source_query_id == completed and example.status == "DRAFT"

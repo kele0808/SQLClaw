@@ -106,7 +106,7 @@ class Gateway:
             if req.bundle.datasource_id != self.settings.datasource_id:
                 raise GatewayError("PERMISSION_DENIED", "PERMISSION", "数据源不匹配")
             checked = self._validate(req)
-            acquired = self.slots.acquire(timeout=2)
+            acquired = self.slots.acquire(timeout=req.timeout(2))
             if not acquired:
                 raise GatewayError("TOO_BUSY", "EXECUTION", "查询繁忙")
             with self.pools.connection(req.principal.tenant_id) as conn:
@@ -134,7 +134,10 @@ class Gateway:
                             )
 
                     names, data = self.pools.run(
-                        conn, req.principal.tenant_id, self.settings.query_timeout_s, fetch
+                        conn,
+                        req.principal.tenant_id,
+                        req.timeout(self.settings.query_timeout_s),
+                        fetch,
                     )
                     truncated = len(data) > req.max_rows
                     rows = mask_rows(data[: req.max_rows], checked.pii_projections)

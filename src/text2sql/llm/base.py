@@ -149,6 +149,7 @@ class QueryBudget:
 
 
 class LLMProvider(Protocol):
+    budget: QueryBudget
     name: str
     model: str
 

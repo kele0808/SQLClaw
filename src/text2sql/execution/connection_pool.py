@@ -74,7 +74,7 @@ class TenantPools:
             conn.commit()
             yield conn
 
-    def run(self, conn: Connection, tenant: int, timeout: int, work: Callable[[], T]) -> T:
+    def run(self, conn: Connection, tenant: int, timeout: float, work: Callable[[], T]) -> T:
         """Run one bounded operation while retaining exclusive connection ownership.
 
         ``work`` includes fetching, not just submitting the SQL, so streaming

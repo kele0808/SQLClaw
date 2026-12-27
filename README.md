@@ -5,7 +5,7 @@
 **Schema-aware Text2SQL for MySQL, under development.** SQLClaw starts with what the database can prove about its tables, keys and relationships. The goal is to turn a question into a query whose joins and metrics a reviewer can check.
 
 > [!NOTE]
-> You can inspect immutable snapshots, review flagged comments and search indexed values by tenant. The agent endpoint still echoes its input. The compiler and execution gateway are available for structured queries in tests.
+> You can inspect immutable snapshots, review flagged comments and search indexed values by tenant. The [local agent](docs/learning/08-agent.md) supports read-only queries and previews. HTTP query routes are pending.
 
 ## Why keys matter
 
@@ -44,7 +44,7 @@ Look for `1 passed`. Run `uv run pytest` for the rest of the unit suite.
 | [Semantics](src/text2sql/semantic/) | Validate metrics and dimensions, then build immutable candidate releases. | Implemented, synthetic demo roles |
 | [Planning](docs/specs/06-ir-compiler.md) | Parse Query IR, resolve calendar ranges and compile structured queries. | Implemented for the gold IR evaluator |
 | [Execution](docs/specs/07-gateway.md) | Validate SQL and apply read-only access, timeouts and row limits. | Tested on MySQL 5.7 and 8.0 with [synthetic fixtures](tests/security/) |
-| [Agent modules](docs/learning/08-agent.md) | Retrieve context, clarify entities, recompile repairs and trace results. Model SQL is restricted to isolated synthetic evaluation. | Tested as modules. The HTTP endpoint still echoes input. |
+| [Agent modules](docs/learning/08-agent.md) | Retrieve context, clarify entities, recompile repairs and trace results. Model SQL is restricted to isolated synthetic evaluation. | LangGraph and the local ask command are available. Tests use scripted model responses. |
 
 <details>
 <summary>Run the API and database integration tests</summary>

@@ -5,7 +5,7 @@
 **正在开发的 MySQL Text2SQL 智能体。** SQLClaw 从数据库里的表、键和关联关系入手，目标是把自然语言问题转换成 SQL，让人能逐一核对关联路径和指标口径。
 
 > [!NOTE]
-> 目前可以查看不可变快照、复核可疑注释和按租户检索索引值。编译器与执行网关可在测试中处理结构化查询。智能体接口暂时原样返回输入。
+> 目前可以查看不可变快照、复核可疑注释和按租户检索索引值。[本地智能体](docs/learning/08-agent.md) 支持只读查询与预检。正式 HTTP 查询入口待接入。
 
 ## 为什么从键开始
 
@@ -44,7 +44,7 @@ uv run pytest -q tests/unit/metadata/test_collector_build.py -k indexes_grouped
 | [语义层](src/text2sql/semantic/) | 校验指标与维度，构建不可变的候选版本。 | 已实现，使用合成演示角色 |
 | [规划](docs/specs/06-ir-compiler.md) | 解析 Query IR、处理日历范围并编译查询。 | 已接入 `gold_ir` 评测 |
 | [执行](docs/specs/07-gateway.md) | 校验 SQL，限制访问权限、执行时间和结果行数。 | 已在两版 MySQL 验证[合成用例](docs/learning/07-gateway.md) |
-| [理解与澄清](docs/learning/08-agent.md) | 检索、结构化候选投票、网关确认实体与澄清编辑。 | 独立模块已测试，HTTP 仍为 echo |
+| [理解与澄清](docs/learning/08-agent.md) | 检索、结构化候选投票、网关确认实体与澄清编辑。 | 已接入 LangGraph 与本地 ask 命令，联调采用脚本模型 |
 
 <details>
 <summary>启动 API 并运行数据库集成测试</summary>

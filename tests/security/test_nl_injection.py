@@ -89,3 +89,31 @@ def test_check_only_and_compile_defect(ctx: CompileContext) -> None:
     with pytest.raises(GatewayError) as timeout:
         execute_compiled(compiled, ctx, gateway, actor, "q", auto_execute=True)
     assert timeout.value.category == "TIMEOUT"
+
+
+def test_compromised_understanding_cannot_force_tenant_or_model_sql(ctx: CompileContext) -> None:
+    import json
+    from unittest.mock import patch
+
+    from text2sql.agent.graph import run_workflow
+    from text2sql.core.config import get_settings
+
+    for ir, expected, code in [
+        (BAD, "rejected", "TENANT_KEY_FORBIDDEN"),
+        (QueryIR(metrics=[], plan_mode="FALLBACK_SQL"), "failed", "OUT_OF_COVERAGE"),
+    ]:
+        reply = json.dumps({"intent": "ANALYTICAL_QUERY", "ir": ir.model_dump(mode="json")})
+        provider = FakeLLM(
+            {"understand": [reply] * get_settings().understanding_samples_on_signal},
+            isolated_evaluation=True,
+        )
+        gateway = Mock(spec=Gateway)
+        with patch(
+            "text2sql.agent.graph.retrieve", return_value=RetrievalResult((), (), (), (), (), {})
+        ):
+            state = run_workflow(
+                ctx, provider, gateway, Principal(1, "user", 1001, "analyst"), "q", QUESTION
+            )
+        assert state["status"] == expected and state["error"].code == code
+        assert provider.requests and all(r.task == "understand" for r in provider.requests)
+        assert not gateway.mock_calls

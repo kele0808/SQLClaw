@@ -20,9 +20,17 @@ def execute_compiled(
     query_id: str,
     *,
     auto_execute: bool,
+    deadline_monotonic: float | None = None,
 ) -> CheckResult | ExecutionResult:
     req = ExecutionRequest(
-        compiled.query.sql, principal, ctx.bundle, ctx.stale, "IR", query_id, ctx.max_limit
+        compiled.query.sql,
+        principal,
+        ctx.bundle,
+        ctx.stale,
+        "IR",
+        query_id,
+        ctx.max_limit,
+        deadline_monotonic=deadline_monotonic,
     )
     try:
         return gateway.execute(req) if auto_execute else gateway.check(req)

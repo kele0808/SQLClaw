@@ -149,23 +149,27 @@ def clarify(ctx: CompileContext, batch: CandidateBatch) -> Clarification | None:
         return _roles(ctx, ir, selection.subject, roles)
 
     outcome = batch.outcomes[i]
-    if isinstance(outcome, PlanFailed):
-        for error in outcome.errors:
-            if error.code != "AMBIGUOUS_JOIN_ROLE" or not error.options:
-                continue
-            # Planner paths refer to the original IR arrays, not display
-            # positions in the rendered SQL.
-            parts = error.path.strip("/").split("/")
-            if len(parts) != 2 or not parts[1].isdigit():
-                continue
-            index = int(parts[1])
-            dimension: str | None
-            if parts[0] == "dimensions" and index < len(ir.dimensions):
-                dimension = ir.dimensions[index].id
-            elif parts[0] == "filters" and index < len(ir.filters):
-                dimension = ir.filters[index].dimension
-            else:
-                continue
-            if dimension:
-                return _roles(ctx, ir, dimension, [o.value for o in error.options])
+    return clarify_plan(ctx, ir, outcome) if isinstance(outcome, PlanFailed) else None
+
+
+def clarify_plan(ctx: CompileContext, ir: QueryIR, outcome: PlanFailed) -> Clarification | None:
+    """Initial IR and repair paths have no candidate batch to replay."""
+    for error in outcome.errors:
+        if error.code != "AMBIGUOUS_JOIN_ROLE" or not error.options:
+            continue
+        # Planner paths refer to the original IR arrays, not display
+        # positions in the rendered SQL.
+        parts = error.path.strip("/").split("/")
+        if len(parts) != 2 or not parts[1].isdigit():
+            continue
+        index = int(parts[1])
+        dimension: str | None
+        if parts[0] == "dimensions" and index < len(ir.dimensions):
+            dimension = ir.dimensions[index].id
+        elif parts[0] == "filters" and index < len(ir.filters):
+            dimension = ir.filters[index].dimension
+        else:
+            continue
+        if dimension:
+            return _roles(ctx, ir, dimension, [o.value for o in error.options])
     return None

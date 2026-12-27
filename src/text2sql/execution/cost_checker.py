@@ -116,7 +116,9 @@ class CostChecker:
                 with conn.exec_driver_sql(sql, execution_options={"no_parameters": True}) as result:
                     return parse_explain(str(result.scalar_one()))
 
-            return pools.run(conn, req.principal.tenant_id, self.settings.explain_timeout_s, fetch)
+            return pools.run(
+                conn, req.principal.tenant_id, req.timeout(self.settings.explain_timeout_s), fetch
+            )
 
     def close(self) -> None:
         with self._lock:
