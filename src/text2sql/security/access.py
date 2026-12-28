@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from text2sql.core.errors import AppError
+from text2sql.metadata.catalog.models import MetadataDatasource
 from text2sql.metadata.catalog.models import MetadataObjectIdentity as Identity
 from text2sql.release.bundle import ReleaseBundle, load_active_bundle
 from text2sql.security.principals import Principal
@@ -17,20 +18,30 @@ from text2sql.security.records import PrincipalRecord, TableAccessRequest
 type Action = Literal["APPROVE", "DENY", "REVOKE"]
 
 
-def live_tables(session: Session, bundle: ReleaseBundle) -> dict[str, UUID]:
-    """An old pinned release must not resurrect an identity retired by a sync."""
-    live = dict(
-        session.execute(
-            select(Identity.object_key, Identity.object_uuid).where(
-                Identity.datasource_id == bundle.datasource_id,
-                Identity.object_type == "TABLE",
-                Identity.retired_at_snapshot_id.is_(None),
-            )
-        ).all()
+def _lock_live_table(session: Session, source: str, name: str) -> UUID | None:
+    """Keep the active release and catalog identity stable through the grant write."""
+    # Both snapshot sync and pointer changes write-lock this row. Acquire
+    # FOR SHARE before reading the pointer so a waiting reader sees their commit.
+    locked = session.scalar(
+        select(MetadataDatasource.datasource_id)
+        .filter_by(datasource_id=source)
+        .with_for_update(read=True)
     )
-    return {
-        t.name: t.object_uuid for t in bundle.snapshot.tables if live.get(t.name) == t.object_uuid
-    }
+    if locked is None:
+        return None
+    current = load_active_bundle(session, source).snapshot.table(name)
+    if current is None or current.name != name:
+        return None
+    # Sync can retire an identity before a replacement release is published.
+    return session.scalar(
+        select(Identity.object_uuid).where(
+            Identity.datasource_id == source,
+            Identity.object_type == "TABLE",
+            Identity.object_key == name,
+            Identity.object_uuid == current.object_uuid,
+            Identity.retired_at_snapshot_id.is_(None),
+        )
+    )
 
 
 def personal_status(session: Session, actor: Principal, bundle: ReleaseBundle) -> dict[str, str]:
@@ -96,8 +107,9 @@ def apply(
     session: Session, actor: Principal, bundle: ReleaseBundle, name: str, reason: str
 ) -> TableAccessRequest:
     _lock_actor(session, actor)
-    uid = live_tables(session, bundle).get(name)
-    if uid is None:
+    requested = bundle.snapshot.table(name)
+    uid = _lock_live_table(session, bundle.datasource_id, name)
+    if uid is None or requested is None or requested.name != name or requested.object_uuid != uid:
         raise AppError("NOT_FOUND", "当前版本无此表", 404)
     # Concurrent clients race on the partial unique index, never on a read-then-insert.
     row: TableAccessRequest | None = session.scalar(
@@ -129,6 +141,9 @@ def decide(
         select(TableAccessRequest)
         .filter_by(id=request_id, tenant_id=actor.tenant_id, datasource_id=source)
         .with_for_update()
+        # The session may still hold a PENDING instance from before another
+        # reviewer committed. Refresh it from the row we actually locked.
+        .execution_options(populate_existing=True)
     )
     if row is None:
         raise AppError("NOT_FOUND", "申请不存在", 404)
@@ -149,8 +164,7 @@ def decide(
             .filter_by(id=row.principal_id, tenant_id=actor.tenant_id, active=True)
             .with_for_update(read=True)
         )
-        bundle = load_active_bundle(session, source)
-        if not active or live_tables(session, bundle).get(row.table_name) != row.table_uuid:
+        if not active or _lock_live_table(session, source, row.table_name) != row.table_uuid:
             raise AppError("ACCESS_CONFLICT", "申请人或表已失效", 409)
     row.status = "APPROVED" if action == "APPROVE" else "DENIED"
     row.reviewed_by, row.review_reason, row.reviewed_at = actor.principal_id, reason, now

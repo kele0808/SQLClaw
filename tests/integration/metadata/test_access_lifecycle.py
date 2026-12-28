@@ -104,3 +104,120 @@ def test_same_name_does_not_restore_grants(
         assert stale.value.status_code == 409
         fresh = apply(session, reader, current, "t_employee", "reapply")
         assert fresh.table_uuid != granted.table_uuid and fresh.status == "PENDING"
+
+
+@pytest.mark.parametrize("revoke", [False, True])
+def test_cached_request_cannot_overwrite_decision(
+    mysql_fixture: MysqlFixture, ticket_schema: Path, revoke: bool
+) -> None:
+    source = mysql_fixture.datasource_id
+    with session_scope() as session:
+        rid = build_candidate_release(
+            session, datasource_id=source, semantic_dir=ticket_schema, created_by="ops"
+        )
+        activate_release(session, rid, actor="ops", reason="fixture")
+        bundle = load_active_bundle(session, source)
+        user, _ = create_principal(session, user_id=uuid4().hex, tenant_id=1001, role="analyst")
+        first, _ = create_principal(session, user_id=uuid4().hex, tenant_id=1001, role="admin")
+        second, _ = create_principal(session, user_id=uuid4().hex, tenant_id=1001, role="admin")
+        key = apply(session, user, bundle, "t_employee", "report").id
+        if revoke:
+            decide(session, first, source, key, "APPROVE", "initial")
+
+    with session_scope() as reader:
+        cached = reader.get(TableAccessRequest, key)
+        assert cached and cached.status == ("APPROVED" if revoke else "PENDING")
+        with session_scope() as writer:
+            decide(writer, first, source, key, "REVOKE" if revoke else "DENY", "original")
+        with pytest.raises(AppError) as conflict:
+            decide(reader, second, source, key, "REVOKE" if revoke else "APPROVE", "late")
+        assert conflict.value.status_code == 409
+
+    with session_scope() as session:
+        row = session.get(TableAccessRequest, key)
+        assert row and row.status == ("REVOKED" if revoke else "DENIED")
+        assert (row.revoked_by if revoke else row.reviewed_by) == first.principal_id
+        assert (row.revoke_reason if revoke else row.review_reason) == "original"
+
+
+def test_catalog_stays_stable_until_access_commit(
+    mysql_fixture: MysqlFixture, ticket_schema: Path
+) -> None:
+    from psycopg.errors import LockNotAvailable
+    from sqlalchemy import select
+    from sqlalchemy.exc import OperationalError
+
+    from text2sql.metadata.catalog.models import MetadataDatasource
+
+    source = mysql_fixture.datasource_id
+
+    def probe_writer() -> None:
+        with session_scope() as writer:
+            assert (
+                writer.scalar(
+                    select(MetadataDatasource.datasource_id)
+                    .filter_by(datasource_id=source)
+                    .with_for_update(nowait=True)
+                )
+                == source
+            )
+
+    def assert_blocked() -> None:
+        with pytest.raises(OperationalError) as blocked:
+            probe_writer()
+        assert isinstance(blocked.value.orig, LockNotAvailable)
+
+    with session_scope() as session:
+        rid = build_candidate_release(
+            session, datasource_id=source, semantic_dir=ticket_schema, created_by="ops"
+        )
+        activate_release(session, rid, actor="ops", reason="fixture")
+        bundle = load_active_bundle(session, source)
+        user, _ = create_principal(session, user_id=uuid4().hex, tenant_id=1001, role="analyst")
+        admin, _ = create_principal(session, user_id=uuid4().hex, tenant_id=1001, role="admin")
+
+    with session_scope() as session:
+        key = apply(session, user, bundle, "t_employee", "report").id
+        assert_blocked()
+    probe_writer()
+    with session_scope() as session:
+        decide(session, admin, source, key, "APPROVE", "verified")
+        assert_blocked()
+    probe_writer()
+    with session_scope() as session:
+        decide(session, admin, source, key, "REVOKE", "cleanup")
+        probe_writer()
+
+
+def test_application_rechecks_active_snapshot_after_rollback(
+    mysql_fixture: MysqlFixture, ticket_schema: Path
+) -> None:
+    """A rollback may hide a table without retiring its live catalog identity."""
+    from text2sql.metadata.jobs import run_sync
+
+    source = mysql_fixture.datasource_id
+    with session_scope() as session:
+        baseline = build_candidate_release(
+            session, datasource_id=source, semantic_dir=ticket_schema, created_by="ops"
+        )
+        activate_release(session, baseline, actor="ops", reason="baseline")
+        user, _ = create_principal(session, user_id=uuid4().hex, tenant_id=1001, role="analyst")
+
+    mysql_fixture.execute("CREATE TABLE t_new_report(id INT PRIMARY KEY)")
+    run_sync("ops")
+    with session_scope() as session:
+        expanded = build_candidate_release(
+            session, datasource_id=source, semantic_dir=ticket_schema, created_by="ops"
+        )
+        activate_release(session, expanded, actor="ops", reason="expanded")
+        displayed = load_active_bundle(session, source)
+        assert displayed.snapshot.table("t_new_report")
+
+    with session_scope() as session:
+        activate_release(session, baseline, actor="ops", reason="restore baseline")
+    with session_scope() as session:
+        with pytest.raises(AppError) as hidden:
+            apply(session, user, displayed, "t_new_report", "stale form")
+        assert hidden.value.status_code == 404
+        # An unchanged UUID shared across the two snapshots remains eligible.
+        assert apply(session, user, displayed, "t_employee", "report").status == "PENDING"
