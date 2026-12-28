@@ -108,4 +108,6 @@ uv run python -m text2sql.metadata values show
 
 ## 延伸阅读
 
+[企业试点路线](docs/plans/enterprise-readiness.md)列出个人权限、发布证据、恢复演练与结构漂移的验收要求。[自动演进调研](docs/research/08-enterprise-evolution.md)说明当前手动对账方法与后续自动化方案。
+
 [架构与路线图](docs/architecture.md) · [实现计划](docs/plans/) · [调研笔记](docs/research/README.md) · [工程笔记](docs/learning/README.md) · [开发检查](AGENTS.md)

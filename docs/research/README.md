@@ -15,6 +15,7 @@
 | [05-reliability-evaluation.md](05-reliability-evaluation.md) | 2026-12-15 | 多实例评测、业务规则漂移与可复现研究基线 | 架构 §24.1 与各 Spec 评审建议，待确认 |
 | [06-fallback-evidence.md](06-fallback-evidence.md) | 2026-12-26 | 44 道作答题的结构化覆盖、跨表缺口与兜底指标分母 | Spec 08 决策输入，真实模型结果待测 |
 | [07-retrieval-baseline.md](07-retrieval-baseline.md) | 2026-12-26 | 单轮草稿题的原始表排名与关联扩展实测 | 开发集诊断，未评测模型 |
+| [08-enterprise-evolution.md](08-enterprise-evolution.md) | 2026-12-28 | 采集与活跃版本对账、同名重建、个人授权边界 | 当前代码分析及阶段 2 设计建议 |
 
 ## 难题
 

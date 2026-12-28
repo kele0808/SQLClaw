@@ -108,4 +108,6 @@ Before publishing, run `uv run pytest tests/security -q` and the database-backed
 
 ## Further reading
 
+The [enterprise pilot roadmap](docs/plans/enterprise-readiness.md) tracks authorization, release evidence, recovery drills and schema drift. The [design notes](docs/research/08-enterprise-evolution.md) distinguish the current manual checks from proposed automation.
+
 [Architecture and roadmap](docs/architecture.md) · [Implementation plans](docs/plans/) · [Research](docs/research/README.md) · [Engineering notes](docs/learning/README.md) · [Development checks](AGENTS.md)

@@ -14,6 +14,7 @@
 | Spec 07 验收 | [取消与身份](2026-12-21-gateway-acceptance.md)、[策略与数据库矩阵](2026-12-26-gateway-matrix.md) | 双版本权限、超时、连接身份及错误净化 |
 | Spec 08 | [Agent 实施计划](08-agent.md)、[兜底证据](../research/06-fallback-evidence.md) | 已确认产品弃答，隔离评测可用受控 SQL。理解与澄清模块开发中 |
 | Spec 09 | [交付与指标](09-delivery.md)、[个人表权限](personal-table-access.md)、[演进](09-evolution.md)、[发布](09-publication.md)、[查询页面](09-query-ui.md)、[容器](09-container.md)、[验收准备](09-acceptance.md) | 管理操作、使用流程与双版本验证 |
+| 企业试点 | [企业化路线与验收](enterprise-readiness.md)、[自动演进调研](../research/08-enterprise-evolution.md) | 账号变更、CI 验证、后续风险与证据 |
 | 本次维护 | [文档和注释恢复](2026-12-21-documentation-recovery.md) | 本轮按 Superpowers 执行的任务 |
 
 ## 如何使用 checklist
