@@ -1,6 +1,6 @@
 # Spec 10　Schema 自动对账
 
-状态为已确认。用户已批准本范围，生产定时调度默认关闭。依据[架构 §5.3](../architecture.md)、[调研 08](../research/08-enterprise-evolution.md)与 [Spec 09 §4.3](09-delivery.md)。本文描述下一阶段，当前部署继续使用手动同步。
+状态为已确认。用户已批准本范围，生产定时调度默认关闭。依据[架构 §5.3](../architecture.md)、[调研 08](../research/08-enterprise-evolution.md)与 [Spec 09 §4.3](09-delivery.md)。操作与回退见[对账实施计划](../plans/10-schema-reconciliation.md)。
 
 ## 1. 需要弥补的缺口
 
@@ -10,7 +10,7 @@
 
 ## 2. 触发、去重和权限
 
-- 提议新增管理员 CLI 子命令 `metadata reconcile`，只提交当前配置数据源的 `metadata.reconcile` 任务。先通过运维已有的外部调度器每日调用一次。默认关闭，仓库不自动注册生产定时器。保留现有 sync、sync-and-diff、diff 的语义。
+- 管理员 CLI 子命令 `metadata reconcile`，只提交当前配置数据源的 `metadata.reconcile` 任务。先通过运维已有的外部调度器每日调用一次。默认关闭，仓库不自动注册生产定时器。保留现有 sync、sync-and-diff、diff 的语义。
 - 定时入口按 PostgreSQL 的 UTC 日期生成时间槽，唯一键为数据源、触发方式、时间槽。两台调度器并发提交同一槽只生成一个任务，返回同一 job_id。停机恢复只检查当下状态，缺失的时间槽不能补记为成功。管理员可按独立请求 ID 手动复查，重试复用请求 ID。
 - 入队与对账记录同一事务。worker 校验任务与记录、数据源一致。禁止通过 payload 指定 URL、SQL、任意文件路径、授权人或跳过发布门禁。日志只记标识、计数、耗时和 trace_id。
 - 首期复用只读采集器与现有 Diff。允许写入事件和自动 STALE，会使受影响对象退出检索与规划。不得自动解除人工冻结、授予表权限、改写对象 UUID、调用模型、构建或发布版本。

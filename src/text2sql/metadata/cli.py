@@ -19,6 +19,7 @@ from text2sql.db.system import session_scope
 from text2sql.metadata.catalog.repository import latest_snapshot_id, list_snapshots, load_snapshot
 from text2sql.metadata.catalog.value_store import latest_value_build, search_values, value_columns
 from text2sql.metadata.comment_review import comment_hash, record_review, reviewed_comments
+from text2sql.metadata.evolution import reconciliation
 from text2sql.metadata.evolution.diff import RenameMapping
 from text2sql.metadata.evolution.jobs import run_sync_and_diff
 from text2sql.metadata.evolution.store import confirm_rename, reconcile
@@ -54,6 +55,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m text2sql.metadata")
     commands = parser.add_subparsers(dest="command", required=True)
 
+    check = commands.add_parser("reconcile", help="enqueue or inspect a schema check")
+    action = check.add_mutually_exclusive_group(required=True)
+    action.add_argument("--daily", action="store_true", help="one job per UTC day")
+    action.add_argument("--request-id", help="idempotency key for a manual check")
+    action.add_argument("--show", type=_positive_id, metavar="JOB_ID")
     commands.add_parser("sync-and-diff", help="collect and compare with the active release")
     commands.add_parser("diff", help="recompute changes from the active release")
     rename = commands.add_parser("rename", help="confirm a removed/added pair for this diff")
@@ -258,6 +264,12 @@ def _release(session: Session, datasource_id: str, args: argparse.Namespace) -> 
 
 def _run(args: argparse.Namespace) -> list[str]:
     datasource_id = get_settings().datasource_id
+    if args.command == "reconcile":
+        with session_scope() as session:
+            if args.show is not None:
+                return [reconciliation.describe(session, args.show)]
+            job_id = reconciliation.submit(session, request_id=args.request_id)
+            return [f"job_id={job_id}"]
     if args.command == "rename":
         with session_scope() as session:
             confirm_rename(

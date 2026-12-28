@@ -21,6 +21,7 @@ METADATA_TABLES = {
     "metadata_release_event",
     "metadata_stale_mark",
     "metadata_change_event",
+    "metadata_reconciliation",
     "metadata_rename_mapping",
     "metadata_value_build",
     "metadata_value_column",

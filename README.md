@@ -96,7 +96,9 @@ Only `values build` reads business rows. It copies selected values to PostgreSQL
 
 After migration, everyone starts with no table grants, including admins. Tenant views still enforce row isolation. Use a bearer key with `GET /api/v1/access/tables` to inspect your own grants and `POST /api/v1/access/requests` to submit a table name and reason. A different admin in your tenant must review the request. See the [request and review examples](docs/plans/personal-table-access.md).
 
-Run `uv run python -m text2sql.metadata sync-and-diff` to compare the current schema with the active release. Admins can inspect change events and unresolved dependencies at `GET /api/v1/metadata/changes`. Confirming a rename never transfers personal grants. See the [evolution guide](docs/plans/09-evolution.md).
+Run `uv run python -m text2sql.metadata sync-and-diff` to compare newly collected schema changes with the active release. Admins can inspect change events and unresolved dependencies at `GET /api/v1/metadata/changes`. Confirming a rename never transfers personal grants. See the [evolution guide](docs/plans/09-evolution.md).
+
+After migration 0010, run `uv run python -m text2sql.metadata reconcile --daily` to queue a check against the active release even when the snapshot is unchanged. Inspect the returned job with `uv run python -m text2sql.metadata reconcile --show 42` using its actual ID. Scheduling is off by default. See the [operations guide](docs/plans/10-schema-reconciliation.md).
 
 ## Query UI and release checklist
 

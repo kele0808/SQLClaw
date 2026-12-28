@@ -57,7 +57,7 @@ def alembic_cfg() -> Config:
 
 def _truncate_jobs(engine: Engine) -> None:
     with engine.begin() as conn:
-        conn.execute(text("TRUNCATE TABLE jobs RESTART IDENTITY"))
+        conn.execute(text("TRUNCATE TABLE jobs, metadata_reconciliation RESTART IDENTITY"))
 
 
 @pytest.fixture

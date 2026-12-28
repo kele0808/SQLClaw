@@ -54,3 +54,32 @@ class MetadataRenameMapping(Base):
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.func.now()
     )
+
+
+class MetadataReconciliation(Base):
+    """One durable request per trigger key, including checks with zero changes."""
+
+    __tablename__ = "metadata_reconciliation"
+    __table_args__ = (
+        sa.UniqueConstraint("datasource_id", "trigger", "request_key", name="uq_reconcile_key"),
+        sa.CheckConstraint("trigger IN ('DAILY', 'MANUAL')", name="trigger"),
+        sa.CheckConstraint("outcome IN ('CHECKED', 'NO_ACTIVE_RELEASE')", name="outcome"),
+    )
+    job_id: Mapped[int] = mapped_column(sa.ForeignKey("jobs.id"), primary_key=True)
+    # The first scheduled collection may precede datasource registration.
+    datasource_id: Mapped[str] = mapped_column(sa.String(64))
+    trigger: Mapped[str] = mapped_column(sa.String(16))
+    request_key: Mapped[str] = mapped_column(sa.String(128))
+    created_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.func.now()
+    )
+    trace_id: Mapped[str] = mapped_column(sa.String(64))
+    finished_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    outcome: Mapped[str | None] = mapped_column(sa.String(32))
+    release_id: Mapped[int | None] = mapped_column(sa.ForeignKey("metadata_release.id"))
+    from_snapshot_id: Mapped[int | None] = mapped_column(sa.ForeignKey("metadata_snapshot.id"))
+    to_snapshot_id: Mapped[int | None] = mapped_column(sa.ForeignKey("metadata_snapshot.id"))
+    mapping_ids: Mapped[list[int] | None] = mapped_column(JSONB)
+    change_count: Mapped[int | None]
+    stale_count: Mapped[int | None]
+    example_count: Mapped[int | None]

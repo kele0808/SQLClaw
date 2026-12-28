@@ -25,6 +25,7 @@ _HANDLERS: dict[str, Handler] = {}
 HANDLER_MODULES = (
     "text2sql.metadata.jobs",
     "text2sql.metadata.evolution.jobs",
+    "text2sql.metadata.evolution.reconciliation",
     "text2sql.evaluation.jobs",
 )
 
@@ -95,6 +96,14 @@ class _Lease:
 
 
 _current_lease: ContextVar[_Lease | None] = ContextVar("current_lease", default=None)
+
+
+def current_job_claim() -> tuple[int, int]:
+    """Return the worker's trusted job identity, never a caller-supplied payload ID."""
+    lease = _current_lease.get()
+    if lease is None:
+        raise NonRetryableJobError("a claimed job is required")
+    return lease.job_id, lease.attempt
 
 
 def current_job_lease_lost() -> bool:

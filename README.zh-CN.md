@@ -96,7 +96,9 @@ uv run python -m text2sql.metadata values show
 
 升级到最新迁移后，所有账号的表权限初始为空，包括管理员。租户视图继续隔离数据行。登录后用 `GET /api/v1/access/tables` 查看本人授权情况，用 `POST /api/v1/access/requests` 提交表名和用途。由同租户另一位管理员审批。详见[申请、审批与撤销示例](docs/plans/personal-table-access.md)。
 
-`uv run python -m text2sql.metadata sync-and-diff` 会将当前结构与活跃发布版本比较，并标记失效依赖。管理员可以通过 `GET /api/v1/metadata/changes` 检查历史变化与未解决的标记。确认改名不会转移个人授权。详见[演进与复核指南](docs/plans/09-evolution.md)。
+`uv run python -m text2sql.metadata sync-and-diff` 在采集到新快照时会对照活跃发布版本分析差异，并标记失效依赖。管理员可以通过 `GET /api/v1/metadata/changes` 检查历史变化与未解决的标记。确认改名不会转移个人授权。详见[演进与复核指南](docs/plans/09-evolution.md)。
+
+迁移至 0010 后，运行 `uv run python -m text2sql.metadata reconcile --daily` 提交当日对账。即使快照未变，worker 仍会对照活跃版本检查影响。运行 `uv run python -m text2sql.metadata reconcile --show 42` 查看结果，将 42 换为实际任务编号。定时调度默认关闭，详见[对账操作指南](docs/plans/10-schema-reconciliation.md)。
 
 ## 查询页面与发布检查
 
