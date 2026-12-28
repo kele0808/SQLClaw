@@ -44,6 +44,7 @@ from text2sql.planner.time_planner import business_today
 from text2sql.release.bundle import load_active_bundle, load_bundle
 from text2sql.security.access import allowed_tables
 from text2sql.security.principals import Principal
+from text2sql.semantic.catalog import SemanticModel
 
 if TYPE_CHECKING:
     from text2sql.conversation.service import ContinueRequest
@@ -241,6 +242,7 @@ def _run(
             auto_execute=options.auto_execute,
         )
         query.explain_sql = options.explain_sql
+        query.has_edits = bool(followup and followup.edits)
         parent = None
         if start_conversation or request.conversation_id is not None or parent_query_id is not None:
             parent = attach_turn(session, query, request.conversation_id, parent_query_id)
@@ -406,4 +408,22 @@ def _dispatch(
         gateway.close()
     with session_scope() as session:
         query = lock_running_query(session, query_id)
+        if "execution" in state:
+            query.used_draft = _uses_draft(state["ir"], bundle.semantic)
         return _finish(query, state, elapsed(), options.explain_sql)
+
+
+def _uses_draft(ir: QueryIR, semantic: SemanticModel) -> bool:
+    """Resolve planner evidence against this turn's definitions, never today's pointer."""
+    if ir.plan_mode != "IR":
+        return False
+    # Most turns have no unverified definitions. Inspect only references
+    # emitted by the planner instead of copying the entire catalog per turn.
+    for item in ir.assumptions:
+        if item.type == "METRIC_STATUS" and semantic.metric(item.source).status == "DRAFT":
+            return True
+        if item.type == "DEFINITION_STATUS":
+            definition = semantic.enum(item.source) or semantic.dimension(item.source)
+            if definition.status == "DRAFT":
+                return True
+    return False

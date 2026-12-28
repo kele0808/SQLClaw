@@ -1,12 +1,10 @@
 """Exercise real DDL in the isolated metadata fixture on both supported servers."""
 
-import shutil
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Engine, select
+from sqlalchemy import select
 
-from tests.integration.conftest import REPO_ROOT
 from tests.integration.metadata.conftest import MysqlFixture
 from text2sql.db.models import Job
 from text2sql.db.system import session_scope
@@ -24,23 +22,11 @@ pytestmark = pytest.mark.integration
 
 
 def test_diff_against_active_then_confirm_rename(
-    metadata_db: Engine, mysql_fixture: MysqlFixture, tmp_path: Path
+    mysql_fixture: MysqlFixture, ticket_schema: Path
 ) -> None:
     source = mysql_fixture.datasource_id
     execute = mysql_fixture.execute
-    execute("DROP VIEW v_open_orders")
-    execute("DROP TABLE t_work_process")
-    execute("DROP TABLE t_work_order")
-    execute("DROP TABLE t_customer")
-    for ddl in (REPO_ROOT / "deployment/mysql/ticket_demo/schema.sql").read_text().split(";"):
-        if ddl.strip():
-            execute(ddl)
-    run_sync("collector")
-    directory = shutil.copytree(
-        REPO_ROOT / "semantic_definitions/ticket_demo", tmp_path / "ticket_demo"
-    )
-    model = directory / "model.yaml"
-    model.write_text(model.read_text().replace("t2s_business", "t2s_meta_fixture"))
+    directory = ticket_schema
     with session_scope() as session:
         rid = build_candidate_release(
             session, datasource_id=source, semantic_dir=directory, created_by="test"

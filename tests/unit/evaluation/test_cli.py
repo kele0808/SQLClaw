@@ -44,3 +44,11 @@ def test_cli_selection() -> None:
         )
         assert evaluate.call_args.kwargs["questions"] == ["acc_001", "acc_003"]
     assert main(["run", "--target", "mysql80", "--predictor", "gold_sql", "--release", "bad"]) == 1
+
+
+def test_agent_job_uses_the_same_predictor_as_cli() -> None:
+    from text2sql.evaluation.predictors.agent import AgentPredictor
+
+    with patch("text2sql.evaluation.jobs.run") as evaluate:
+        handle_run(dict(target="mysql80", release_id=2, predictor="agent", requested_by="ops"))
+        assert isinstance(evaluate.call_args.kwargs["predictor"], AgentPredictor)

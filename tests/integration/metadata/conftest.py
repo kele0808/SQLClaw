@@ -1,12 +1,15 @@
+import shutil
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 from sqlalchemy import Engine, create_engine, make_url, text
 
-from tests.integration.conftest import MYSQL_TARGETS, require_env
+from tests.integration.conftest import MYSQL_TARGETS, REPO_ROOT, require_env
 from text2sql.core.config import get_settings
 from text2sql.db import business
+from text2sql.metadata.jobs import run_sync
 
 METADATA_TABLES = (
     "metadata_datasource",
@@ -133,3 +136,23 @@ def mysql_fixture(mysql_target: str, monkeypatch: pytest.MonkeyPatch) -> Iterato
             conn.execute(text(f"DROP DATABASE IF EXISTS {FIXTURE_DB}"))
         admin.dispose()
         server.dispose()
+
+
+@pytest.fixture
+def ticket_schema(metadata_db: Engine, mysql_fixture: MysqlFixture, tmp_path: Path) -> Path:
+    """Install the demo model in a disposable database for destructive DDL tests."""
+    execute = mysql_fixture.execute
+    execute("DROP VIEW v_open_orders")
+    execute("DROP TABLE t_work_process")
+    execute("DROP TABLE t_work_order")
+    execute("DROP TABLE t_customer")
+    for ddl in (REPO_ROOT / "deployment/mysql/ticket_demo/schema.sql").read_text().split(";"):
+        if ddl.strip():
+            execute(ddl)
+    run_sync("collector")
+    directory = shutil.copytree(
+        REPO_ROOT / "semantic_definitions/ticket_demo", tmp_path / "ticket_demo"
+    )
+    model = directory / "model.yaml"
+    model.write_text(model.read_text().replace("t2s_business", "t2s_meta_fixture"))
+    return directory

@@ -75,6 +75,8 @@ def create_release(
         db_dialect="mysql",
         db_version=snapshot.server_version,
         status="CANDIDATE",
+        # PostgreSQL now() is fixed at transaction start, before any earlier drift writes.
+        created_at=func.clock_timestamp(),
         evaluation_status="NOT_RUN",
         created_by=created_by,
         note=note,

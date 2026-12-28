@@ -17,6 +17,8 @@ class QueryExecution(Base):
     conversation_id: Mapped[str | None] = mapped_column(sa.ForeignKey(Conversation.conversation_id))
     explain_sql: Mapped[bool] = mapped_column(default=True, server_default=sa.false())
     parent_query_id: Mapped[str | None] = mapped_column(sa.String(40))
+    has_edits: Mapped[bool | None]
+    used_draft: Mapped[bool | None]
     turn_index: Mapped[int] = mapped_column(default=0, server_default="0")
     principal_id: Mapped[int] = mapped_column(sa.BigInteger)
     tenant_id: Mapped[int]

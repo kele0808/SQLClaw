@@ -360,6 +360,9 @@ class MetadataStaleMark(Base):
     )
     created_at: Mapped[datetime] = _created_at()
     created_by: Mapped[str] = mapped_column(String(128), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resolved_by: Mapped[str | None] = mapped_column(String(128))
     resolution_note: Mapped[str | None] = mapped_column(Text)

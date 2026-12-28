@@ -312,3 +312,20 @@ def test_empty_scope_stops_before_retrieval(ctx: CompileContext) -> None:
         )
     assert state["status"] == "rejected" and state["error"].code == "TABLE_ACCESS_REQUIRED"
     assert not retrieve.called and not provider.requests
+
+
+@pytest.mark.parametrize("status", ["DRAFT", "REVIEWING", "VERIFIED"])
+def test_draft_metric_is_distinct_from_reviewing(ctx: CompileContext, status: str) -> None:
+    from text2sql.agent.service import _uses_draft
+    from text2sql.planner.query_ir import Assumption
+
+    semantic = ctx.bundle.semantic
+    metric = semantic.metric("work_order_count").model_copy(update={"status": status})
+    ir = QueryIR(
+        metrics=["work_order_count"],
+        assumptions=[
+            Assumption(type="METRIC_STATUS", source=metric.name, value="口径未经业务确认")
+        ],
+    )
+    with patch.object(semantic, "metric", return_value=metric):
+        assert _uses_draft(ir, semantic) is (status == "DRAFT")

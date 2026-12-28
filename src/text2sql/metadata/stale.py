@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from text2sql.core.errors import STALE_MARK_NOT_FOUND, AppError
-from text2sql.metadata.catalog.models import MetadataStaleMark
+from text2sql.metadata.catalog.models import MetadataDatasource, MetadataStaleMark
 from text2sql.metadata.snapshot import ObjectType
 
 StaleSource = Literal["SCHEMA_DIFF", "EXECUTION_DRIFT", "MANUAL"]
@@ -43,6 +43,8 @@ def mark_stale(
     change_event_id: int | None = None,
 ) -> int:
     """Open a mark, or append `detail` to the open mark of the same object; return its id."""
+    # Serialize with publication even if the object has no open mark yet.
+    session.get(MetadataDatasource, datasource_id, with_for_update=True)
     stmt = insert(MetadataStaleMark).values(
         datasource_id=datasource_id,
         object_type=object_type,
@@ -56,7 +58,12 @@ def mark_stale(
     upsert = stmt.on_conflict_do_update(
         index_elements=["datasource_id", "object_type", "object_key"],
         index_where=MetadataStaleMark.resolved_at.is_(None),
-        set_={"detail": MetadataStaleMark.detail + "\n" + stmt.excluded.detail},
+        set_={
+            "detail": MetadataStaleMark.detail + "\n" + stmt.excluded.detail,
+            "last_seen_at": func.clock_timestamp(),
+            # An operator hold must survive subsequent automatic observations.
+            **({"source": "MANUAL", "reason_code": reason_code} if source == "MANUAL" else {}),
+        },
     ).returning(MetadataStaleMark.id)
     return int(session.execute(upsert).scalar_one())
 
