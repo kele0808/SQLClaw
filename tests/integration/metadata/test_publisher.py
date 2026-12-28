@@ -15,6 +15,7 @@ from text2sql.metadata import publisher
 from text2sql.metadata.catalog.models import MetadataReleaseEvent, MetadataStaleMark
 from text2sql.metadata.release import get_active_release_id, get_release
 from text2sql.metadata.stale import mark_stale
+from text2sql.release import runtime
 from text2sql.release.builder import build_candidate_release
 
 pytestmark = pytest.mark.integration
@@ -23,6 +24,7 @@ pytestmark = pytest.mark.integration
 def evidence(
     session: Session, fixture: MysqlFixture, rid: int, verdict: str, match: bool = True
 ) -> int:
+    release = get_release(session, rid)
     run = EvalRun(
         dataset_name="fixture",
         dataset_hash="a" * 64,
@@ -32,7 +34,12 @@ def evidence(
         release_id=rid,
         predictor="agent",
         status="COMPLETED",
-        summary={},
+        summary={
+            "runtime": {
+                "prompt_version": release.prompt_version,
+                "model_version": release.model_version,
+            }
+        },
         verdict=verdict,
         requested_by="test",
     )
@@ -116,13 +123,25 @@ def test_publish(
         denied()
         evidence(session, mysql_fixture, second, "PASS")
         with monkeypatch.context() as patch:
-            patch.setattr(publisher, "prompt_version", lambda: "different")
+            patch.setattr(runtime, "prompt_version", lambda: "different")
             denied()
         with monkeypatch.context() as patch:
             patch.setattr(
-                publisher, "get_llm_provider", lambda _: SimpleNamespace(name="fake", model="other")
+                runtime, "get_llm_provider", lambda _: SimpleNamespace(name="fake", model="other")
             )
             denied()
+        stale_id = evidence(session, mysql_fixture, second, "PASS")
+        stale = session.get(EvalRun, stale_id)
+        assert stale
+        stale.summary = {}
+        denied()
+        stale.summary = {
+            "runtime": {
+                "model_version": "fake:other",
+                "prompt_version": get_release(session, second).prompt_version,
+            }
+        }
+        denied()
         wrong_id = evidence(session, mysql_fixture, second, "PASS")
         wrong = session.get(EvalRun, wrong_id)
         assert wrong
@@ -278,3 +297,120 @@ def test_new_snapshot_invalidates_candidate(
     with session_scope() as session:
         assert get_active_release_id(session, source) == first
         assert load_open_stale(session, source).is_stale("EDGE", "work_order_handler")
+
+
+def test_production_rollback_requires_bound_publication(
+    mysql_fixture: MysqlFixture, ticket_schema: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from text2sql.core.config import get_settings
+    from text2sql.metadata.catalog.models import MetadataRelease
+    from text2sql.metadata.release import activate_release, move_pointer
+
+    source = mysql_fixture.datasource_id
+    settings = get_settings()
+    monkeypatch.setattr(settings, "llm_provider", "openai_compatible")
+    monkeypatch.setattr(settings, "llm_base_url", "https://example.invalid")
+    monkeypatch.setattr(settings, "llm_model", "fixture")
+    with session_scope() as session:
+        first, dev, last = [
+            build_candidate_release(
+                session, datasource_id=source, semantic_dir=ticket_schema, created_by="ops"
+            )
+            for _ in range(3)
+        ]
+        first_run = evidence(session, mysql_fixture, first, "PASS")
+        last_run = evidence(session, mysql_fixture, last, "PASS")
+        move_pointer(
+            session,
+            datasource_id=source,
+            release_id=first,
+            action="PUBLISH",
+            actor="ops",
+            reason="initial",
+        )
+        activate_release(session, dev, actor="ops", reason="development")
+        publisher.publish_release(session, last, actor="ops", reason="upgrade")
+
+    monkeypatch.setattr(settings, "env", "prod")
+    with session_scope() as session:
+
+        def denied(target: int) -> None:
+            with pytest.raises(AppError) as error:
+                publisher.rollback_release(
+                    session,
+                    datasource_id=source,
+                    to_release_id=target,
+                    actor="ops",
+                    reason="emergency",
+                    force=True,
+                )
+            assert error.value.code == "RELEASE_GATE_FAILED"
+            assert get_active_release_id(session, source) == last
+            assert len(session.scalars(select(MetadataReleaseEvent)).all()) == 3
+
+        denied(dev)
+        row = session.get(MetadataRelease, first)
+        assert row and row.eval_run_id == first_run
+        row.eval_run_id = last_run
+        session.flush()
+        denied(first)
+        row.eval_run_id = first_run
+        session.flush()
+        move_pointer(
+            session,
+            datasource_id=source,
+            release_id=first,
+            action="ROLLBACK",
+            actor="ops",
+            reason="restore",
+        )
+        assert get_active_release_id(session, source) == first
+
+
+def test_mismatched_worker_cannot_reuse_pass(
+    mysql_fixture: MysqlFixture,
+    pair: tuple[int, int],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import patch
+
+    from tests.integration.conftest import REPO_ROOT
+    from text2sql.core.config import get_settings
+    from text2sql.evaluation.predictors.agent import AgentPredictor
+    from text2sql.evaluation.runner import run
+    from text2sql.metadata.catalog.repository import load_snapshot
+
+    first, second = pair
+    with session_scope() as session:
+        evidence(session, mysql_fixture, second, "PASS")
+        target = load_snapshot(session, get_release(session, second).snapshot_id).target_key()
+    settings = get_settings()
+    with monkeypatch.context() as changed:
+        changed.setattr(settings, "llm_provider", "openai_compatible")
+        changed.setattr(settings, "llm_base_url", "https://example.invalid")
+        changed.setattr(settings, "llm_model", "different")
+        with (
+            patch("text2sql.evaluation.runner.fingerprint", return_value="b" * 64),
+            patch("text2sql.evaluation.runner.FixtureExecutor") as executor,
+            patch.object(AgentPredictor, "predict") as predict,
+            pytest.raises(ValueError, match="version mismatch"),
+        ):
+            run(
+                target=target,
+                release_id=second,
+                predictor=AgentPredictor(),
+                root=REPO_ROOT / "benchmarks/acceptance",
+                questions=["acc_001"],
+                output=tmp_path,
+            )
+        executor.assert_not_called()
+        predict.assert_not_called()
+    with session_scope() as session:
+        latest = session.scalar(
+            select(EvalRun).filter_by(release_id=second).order_by(EvalRun.id.desc())
+        )
+        assert latest and latest.status == "FAILED" and latest.verdict == "NOT_EVALUATED"
+        with pytest.raises(AppError):
+            publisher.publish_release(session, second, actor="ops", reason="upgrade")
+        assert get_active_release_id(session, mysql_fixture.datasource_id) == first

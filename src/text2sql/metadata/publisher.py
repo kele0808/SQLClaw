@@ -10,20 +10,20 @@ from text2sql.core.errors import RELEASE_GATE_FAILED, AppError
 from text2sql.db.business import get_business_engine
 from text2sql.evaluation.models import EvalResult, EvalRun
 from text2sql.graph.loader import compatible_types
-from text2sql.llm.base import get_llm_provider
-from text2sql.llm.prompts import prompt_version
 from text2sql.metadata.catalog.models import (
     MetadataDatasource,
     MetadataRelease,
+    MetadataReleaseEvent,
     MetadataReleasePointer,
     MetadataStaleMark,
 )
 from text2sql.metadata.catalog.repository import latest_snapshot_id, load_snapshot, save_snapshot
 from text2sql.metadata.collector.mysql import collect_snapshot
-from text2sql.metadata.release import get_active_release_id, get_release, move_pointer
+from text2sql.metadata.release import _write_pointer, get_active_release_id, get_release
 from text2sql.metadata.snapshot import SchemaSnapshot
 from text2sql.metadata.stale import mark_stale, resolve_stale
 from text2sql.release.bundle import ReleaseBundle, load_bundle
+from text2sql.release.runtime import current_versions
 from text2sql.semantic.catalog import Key
 
 
@@ -67,10 +67,53 @@ def _latest_agent(session: Session, rid: int) -> EvalRun | None:
     # Filter on identity only. Filtering on PASS would hide a newer failed run.
     return session.scalar(
         select(EvalRun)
+        .execution_options(populate_existing=True)
         .filter_by(release_id=rid, predictor="agent")
         .order_by(EvalRun.id.desc())
         .limit(1)
     )
+
+
+def _require_pass(run: EvalRun | None, row: MetadataRelease, bundle: ReleaseBundle) -> EvalRun:
+    """Check the run's identity as well as its outcome, including on rollback."""
+    if (
+        not run
+        or run.release_id != bundle.release_id
+        or run.datasource_id != bundle.datasource_id
+        or run.predictor != "agent"
+        or run.target != bundle.snapshot.target_key()
+        or run.distractors
+        or run.status != "COMPLETED"
+        or run.verdict != "PASS"
+    ):
+        raise _failure("需要对应目标库的 agent 评测通过")
+    if (
+        not row.prompt_version
+        or not row.model_version
+        or not isinstance(run.summary, dict)
+        or run.summary.get("runtime")
+        != {
+            "prompt_version": row.prompt_version,
+            "model_version": row.model_version,
+        }
+    ):
+        raise _failure("评测缺少匹配的提示词或模型版本")
+    return run
+
+
+def _require_publication(session: Session, row: MetadataRelease, bundle: ReleaseBundle) -> None:
+    # ACTIVATE also sets PUBLISHED. A real publication needs both its event
+    # and the original run, even if another run has since passed or failed.
+    if row.evaluation_status != "PASSED" or row.eval_run_id is None:
+        raise _failure("生产回滚要求目标版本已通过发布门禁")
+    published = session.scalar(
+        select(MetadataReleaseEvent.id)
+        .filter_by(datasource_id=row.datasource_id, to_release_id=row.id, action="PUBLISH")
+        .limit(1)
+    )
+    if published is None:
+        raise _failure("找不到目标版本的发布事件")
+    _require_pass(session.get(EvalRun, row.eval_run_id, populate_existing=True), row, bundle)
 
 
 def _scores(session: Session, run_id: int) -> dict[str, bool | None]:
@@ -119,22 +162,9 @@ def publish_release(
     if row.snapshot_id != latest_snapshot_id(session, source):
         raise _failure("已有新快照，请重新构建候选版本")
     bundle = _bundle(session, release_id)
-    provider = get_llm_provider(get_settings())
-    if (
-        row.prompt_version != prompt_version()
-        or row.model_version != f"{provider.name}:{provider.model}"
-    ):
+    if not current_versions().matches(row.prompt_version, row.model_version):
         raise _failure("提示词或模型版本不匹配")
-    run = _latest_agent(session, release_id)
-    if (
-        not run
-        or run.datasource_id != source
-        or run.target != bundle.snapshot.target_key()
-        or run.distractors
-        or run.status != "COMPLETED"
-        or run.verdict != "PASS"
-    ):
-        raise _failure("需要对应目标库的 agent 评测通过")
+    run = _require_pass(_latest_agent(session, release_id), row, bundle)
     regressions = _regressions(session, run)
     if regressions:
         if not regression_note or not regression_note.strip():
@@ -157,7 +187,7 @@ def publish_release(
     row.evaluation_status = "PASSED"
     row.eval_run_id = run.id
     session.flush()
-    move_pointer(
+    _write_pointer(
         session,
         datasource_id=source,
         release_id=release_id,
@@ -234,6 +264,8 @@ def rollback_release(
     ):
         raise _failure("需要同一数据源的历史发布版本")
     bundle = _bundle(session, row.id)
+    if get_settings().env == "prod":
+        _require_publication(session, row, bundle)
     data = collect_snapshot(get_business_engine(), datasource_id)
     sid = save_snapshot(session, data).snapshot_id
     invalid = _incompatible(bundle, load_snapshot(session, sid))
@@ -253,7 +285,7 @@ def rollback_release(
                 source="MANUAL",
                 created_by=actor,
             )
-    move_pointer(
+    _write_pointer(
         session,
         datasource_id=datasource_id,
         release_id=row.id,

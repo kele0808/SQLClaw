@@ -1,8 +1,8 @@
 """Releases and the per-datasource release pointer (Spec 02 M6, architecture 5.5).
 
-A release pins one snapshot (later also a join graph, semantic version, prompt
-and model). Queries read the pointer once and keep that release for their whole
-run. `move_pointer` is the only function that moves the pointer.
+A complete release pins a snapshot, graph, semantics, prompt and model.
+Queries read the pointer once. All public transitions pass their gates
+before the single private writer persists the pointer and its event.
 """
 
 from dataclasses import dataclass
@@ -125,10 +125,48 @@ def move_pointer(
     actor: str,
     reason: str,
 ) -> None:
-    """Serialize publication and record the pointer transition in the caller's transaction."""
+    """Route legacy callers through the same gates as the API and CLI."""
     if action == "ACTIVATE":
         _require_development_activation()
+        _write_pointer(
+            session,
+            datasource_id=datasource_id,
+            release_id=release_id,
+            action=action,
+            actor=actor,
+            reason=reason,
+        )
+        return
 
+    # Import on demand: the publisher loads immutable bundles via this module.
+    from text2sql.metadata.publisher import publish_release, rollback_release
+
+    if action == "PUBLISH":
+        if get_release(session, release_id).datasource_id != datasource_id:
+            raise AppError(RELEASE_INVALID, "发布版本与数据源不匹配", 409)
+        publish_release(session, release_id, actor=actor, reason=reason)
+    elif action == "ROLLBACK":
+        rollback_release(
+            session,
+            datasource_id=datasource_id,
+            to_release_id=release_id,
+            actor=actor,
+            reason=reason,
+        )
+    else:
+        raise AppError(RELEASE_INVALID, "未知版本操作", 409)
+
+
+def _write_pointer(
+    session: Session,
+    *,
+    datasource_id: str,
+    release_id: int,
+    action: PointerAction,
+    actor: str,
+    reason: str,
+) -> None:
+    """Persist a checked transition and its event in the caller's transaction."""
     # Lock the datasource row first: it always exists, so concurrent movers queue
     # here even before the pointer row has been inserted for the first time.
     session.execute(

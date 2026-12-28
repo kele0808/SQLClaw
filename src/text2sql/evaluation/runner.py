@@ -3,7 +3,7 @@
 import time
 from collections.abc import Sequence
 from contextlib import ExitStack
-from dataclasses import replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -33,6 +33,7 @@ from text2sql.observability.trace_context import (
     set_trace_id,
 )
 from text2sql.planner.query_ir import QueryIR
+from text2sql.release.runtime import current_versions
 
 
 def score_ir(expected: dict[str, Any] | None, predicted: dict[str, Any] | None) -> dict[str, bool]:
@@ -205,6 +206,10 @@ def run(
         session.add(record)
     results = []
     try:
+        # Persist RUNNING first so a misconfigured worker supersedes any older PASS.
+        runtime = current_versions() if predictor.name == "agent" else None
+        if runtime and not runtime.matches(release.prompt_version, release.model_version):
+            raise ValueError("agent runtime version mismatch")
         # Never keep a system database transaction open during inference or MySQL I/O.
         with ExitStack() as stack:
             executor = FixtureExecutor(stack, target)
@@ -218,6 +223,10 @@ def run(
         summary = metrics.summarize(results, dataset)
         summary["distractors"] = distractors
         status = "COMPLETED" if fingerprint(target) == record.data_fingerprint else "INVALID"
+        if runtime:
+            summary["runtime"] = asdict(runtime)
+            if current_versions() != runtime:
+                status = "INVALID"
         reviewed = sum(q.status == "REVIEWED" for q in selected)
         with session_scope() as session:
             _check_lease()

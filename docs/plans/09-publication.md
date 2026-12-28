@@ -45,3 +45,57 @@ uv run python -m text2sql.release rollback --by reviewer --reason "恢复上一�
 管理员以 Bearer 认证调用 /api/v1/metadata/releases。GET 列出组件、绑定评测、最新 agent 结论和活跃标识。POST 空请求体构建候选。POST /api/v1/evaluation/run 传入 {"predictor":"agent","release_id":42} 后，按 job_id 查询 /api/v1/jobs/{id}。任务执行完成只能说明工作进程已结束，仍要核对评测结论。POST /api/v1/metadata/releases/42/publish 接受 reason 和可选 regression_note。POST /api/v1/metadata/releases/42/rollback 接受 reason 和布尔值 force。
 
 参考 [PostgreSQL 行锁与死锁](https://www.postgresql.org/docs/current/explicit-locking.html)、[SQLAlchemy 会话事务](https://docs.sqlalchemy.org/en/20/orm/session_transaction.html) 与 [Google SRE Workbook 发布验证](https://sre.google/workbook/canarying-releases/)。这里采用单个活跃指针，不提供流量分配。
+
+## 5. 企业试点前的入口一致性检查
+
+依据 [Spec 02 发布指针](../specs/02-metadata.md) 和 [Spec 09 §4.4](../specs/09-delivery.md)。公开 Python 接口、CLI 与 HTTP 都必须经过相同的发布或回滚检查。直接指定动作名称不能代替检查。开发激活会产生 PUBLISHED 状态，生产回滚还需确认历史 PUBLISH 事件与目标版本绑定的通过记录。
+
+1. 先用仅含快照的候选，直接调用 move_pointer 的 PUBLISH 与 ROLLBACK。预期失败，不创建指针和事件。测试配置使用生产模式但没有任何外部模型调用。
+2. 在隔离工单库构建两个完整版本。第一个经过发布，第二个仅开发激活。切回第一个，再模拟生产环境强制回滚至第二个。要求拒绝，保留活跃指针、原事件和冻结记录。force 只能接受现场结构差异。
+3. 正向用例在生产配置下使用隔离的测试数据，验证通过门禁的历史版本可回滚。随后让目标关联错误运行，确保不能借用另一个版本的成功证据。
+4. 将指针写入与事件记录集中到同一个私有持久化函数。公开 move_pointer 保留签名，调用带门禁服务。需要退化说明或强制回滚时仍须用专用接口。
+5. 运行双版本数据库用例、全部单元和集成测试、静态检查、wheel 构建及远端 CI。上面的测试仅验证流程。不能将构造的运行结果归档为正式评测。
+
+信任边界为仓库公开入口。能直接修改系统库或执行任意 Python 的运维主体仍有独立权限，需由数据库角色和部署审计约束。
+
+## 6. 对照评测进程的配置
+
+构建、评测和发布可由不同进程执行。即使构建与发布进程使用相同配置，也不能推断 worker 读取了同一组提示词。按 Spec 09 §4.4 第 3 条，三个环节统一使用提示词摘要与 provider:model 标识。
+
+- 先写错配用例。候选绑定 A，worker 配置 B，预测器应零调用。失败运行仍要入库，不能跳回更早的 PASS。
+- agent 运行开始前核对，结束后再次读取。若运行期间发生变化，状态记为 INVALID。只有成功生成统计的 agent 运行在 summary.runtime 中记录这两个字段。gold_sql、gold_ir 不需要模型。
+- 发布与生产回滚都要核对绑定运行的版本。既有评测缺少这两个字段时不可作为新发布证据，须重新评测。上线前在隔离环境预先验证可回滚版本，旧版历史事件不能靠补写摘要获得资格。
+- 证据只反映进程配置。远端服务在同一模型别名后切换实际权重、运行中途更换文件又恢复，均不能靠两次采样证明。未实现远端模型签名或完整运行环境清单。
+
+## 7. 升级前盘点历史版本
+
+在 PostgreSQL 系统库用只读账号执行下列查询。每个数据源独立核对。输出只列版本和原因，不读取题目、SQL 或模型响应。
+
+```sql
+SELECT r.datasource_id, r.id AS release_id, r.eval_run_id,
+       CASE
+         WHEN NOT EXISTS (
+           SELECT 1 FROM metadata_release_event e
+           WHERE e.datasource_id = r.datasource_id
+             AND e.to_release_id = r.id AND e.action = 'PUBLISH'
+         ) THEN 'missing_publish_event'
+         WHEN r.evaluation_status <> 'PASSED' OR a.id IS NULL
+           OR a.predictor <> 'agent' OR a.distractors <> 0
+           OR a.status <> 'COMPLETED' OR a.verdict <> 'PASS'
+           THEN 'invalid_bound_run'
+         WHEN NULLIF(r.prompt_version, '') IS NULL OR NULLIF(r.model_version, '') IS NULL
+           OR (a.summary -> 'runtime') IS DISTINCT FROM jsonb_build_object(
+             'prompt_version', r.prompt_version, 'model_version', r.model_version
+           ) THEN 'missing_or_mismatched_runtime'
+         ELSE 'needs_compatibility_check'
+       END AS preflight
+FROM metadata_release r
+LEFT JOIN eval_run a ON a.id = r.eval_run_id
+  AND a.release_id = r.id AND a.datasource_id = r.datasource_id
+WHERE r.status = 'PUBLISHED'
+ORDER BY r.datasource_id, r.id DESC;
+```
+
+前三类结果均无法通过生产回滚检查。最后一类仍需排除当前活跃版本，核对组件、目标库版本并演练现场结构检查。实际执行以 rollback_release 的事务内判断为准。回滚只切换元数据指针，部署团队还要核对服务使用的模型和提示词。
+
+如果只剩旧记录，先保留原部署和系统库备份。在隔离环境用可信的旧定义构建新候选，按现行流程重新评测和发布，验证第二版发布后能回到该基线，再安排切换。对历史版本追加一次评测不会改写发布时绑定的运行。无法形成可恢复基线时应推迟生产切换。

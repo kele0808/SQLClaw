@@ -191,6 +191,7 @@ def verify_agent_predictor(bundle: ReleaseBundle, output: Path) -> None:
     from text2sql.evaluation.predictors.agent import AgentPredictor
     from text2sql.evaluation.runner import run
     from text2sql.llm.base import LLMResponse
+    from text2sql.llm.prompts import prompt_version
     from text2sql.release.bundle import load_bundle
 
     with (
@@ -232,6 +233,10 @@ def verify_agent_predictor(bundle: ReleaseBundle, output: Path) -> None:
                 distractors=count,
             )
         assert evaluation.status == "COMPLETED"
+        assert evaluation.summary["runtime"] == {
+            "prompt_version": prompt_version(),
+            "model_version": "fake:scripted",
+        }
         with session_scope() as session:
             results = session.scalars(select(EvalResult).filter_by(run_id=evaluation.id)).all()
             assert len(results) == 4
@@ -255,6 +260,29 @@ def verify_agent_predictor(bundle: ReleaseBundle, output: Path) -> None:
             if count:
                 assert load_bundle(session, release_id).datasource_id.endswith("__d10")
         assert all("gold_sql" not in str(provider.requests) for provider in providers)
+
+        if count == 0:
+            # Simulate a prompt deployment during inference with unchanged fixture data.
+            with (
+                patch(
+                    "text2sql.release.runtime.prompt_version",
+                    side_effect=[prompt_version(), "changed"],
+                ),
+                patch(
+                    "text2sql.agent.service.get_llm_provider",
+                    return_value=FakeLLM({"understand": [reply]}),
+                ),
+            ):
+                drift = run(
+                    target=bundle.snapshot.target_key(),
+                    root=REPO_ROOT / "benchmarks/acceptance",
+                    release_id=release_id,
+                    predictor=AgentPredictor(),
+                    questions=["acc_001"],
+                    output=output,
+                )
+            assert drift.status == "INVALID" and drift.verdict == "NOT_EVALUATED"
+            assert drift.summary["runtime"] == evaluation.summary["runtime"]
 
 
 def verify_demo_examples(bundle: ReleaseBundle, gateway: Gateway, actor: Principal) -> None:

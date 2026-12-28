@@ -15,6 +15,7 @@ from text2sql.metadata.catalog.models import (
 )
 from text2sql.metadata.catalog.repository import save_snapshot
 from text2sql.metadata.release import (
+    PointerAction,
     activate_release,
     create_release,
     get_active_release_id,
@@ -196,4 +197,31 @@ def test_activation_rechecks_cached_release_after_rejection(snapshot_id: int) ->
         with pytest.raises(AppError) as excinfo:
             activate_release(session, release_id, actor="dev", reason="stale read")
         assert excinfo.value.code == "RELEASE_INVALID"
+    assert _events() == []
+
+
+@pytest.mark.parametrize("action", ["PUBLISH", "ROLLBACK"])
+def test_direct_transition_cannot_skip_gates(
+    snapshot_id: int, action: PointerAction, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rid = _create(snapshot_id)
+    monkeypatch.setenv("T2S_ENV", "prod")
+    monkeypatch.setenv("T2S_DATASOURCE_ID", "ds_test")
+    monkeypatch.setenv("T2S_LLM_PROVIDER", "openai_compatible")
+    monkeypatch.setenv("T2S_LLM_BASE_URL", "https://example.invalid")
+    monkeypatch.setenv("T2S_LLM_MODEL", "fixture")
+    get_settings.cache_clear()
+    with session_scope() as session:
+        with pytest.raises(AppError) as error:
+            move_pointer(
+                session,
+                datasource_id="ds_test",
+                release_id=rid,
+                action=action,
+                actor="ops",
+                reason="missing evidence",
+            )
+        assert error.value.code == "RELEASE_GATE_FAILED"
+        assert get_active_release_id(session, "ds_test") is None
+        assert get_release(session, rid).status == "CANDIDATE"
     assert _events() == []
