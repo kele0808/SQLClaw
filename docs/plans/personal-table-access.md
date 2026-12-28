@@ -47,3 +47,9 @@ curl -H "Authorization: Bearer $ADMIN_KEY" -H 'Content-Type: application/json' \
 ## 上线边界
 
 本次变更包含 0008a 和 0008b。先停止旧版查询进程，执行 `uv run alembic upgrade head`，再部署同版本 API 与 worker。旧版进程不会校验个人授权，不能与新版本同时对外提供查询。上线后用两个同租户账号分别检查列表并确认第二个账号无法复用第一个账号的读取权限。
+
+## 并发停用与降权
+
+如果停用先于认证更新提交，认证的 UPDATE RETURNING 匹配不到活动账号，返回 401，不修改 last_used_at。已经完成认证的请求进入申请或审批写事务时，还要持有账号的 FOR SHARE 行锁。角色、租户、用户标识或活动状态有变更时返回 403，不修改申请状态。若写事务先取得锁，则停用在本次写入提交后生效。批准时还要锁定有效的申请人记录。撤销不要求申请人仍然活跃，以便处理离职后的历史授权。
+
+复核用例见 [双连接认证](../../tests/integration/security/test_authentication.py) 与 [个人表操作生命周期](../../tests/integration/metadata/test_access_lifecycle.py)。此检查只覆盖相关写入。对于已经发出的 MySQL SELECT，仍沿用 Spec 07 的撤销边界。

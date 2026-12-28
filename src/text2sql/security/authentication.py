@@ -5,7 +5,7 @@ import re
 import secrets
 from typing import cast
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, update
 from sqlalchemy.orm import Session
 
 from text2sql.core.errors import AppError
@@ -42,17 +42,25 @@ def create_principal(
 def authenticate(session: Session, key: str) -> Principal:
     if not _PATTERN.fullmatch(key):
         raise AppError("UNAUTHENTICATED", "身份验证失败", 401)
-    row = session.scalar(
-        select(PrincipalRecord).where(
+    # A disable can commit between a SELECT and a last-used UPDATE. Let
+    # PostgreSQL recheck the active key on the row it actually updates.
+    row = session.execute(
+        update(PrincipalRecord)
+        .where(
             PrincipalRecord.api_key_hash == hashlib.sha256(key.encode()).hexdigest(),
             PrincipalRecord.active.is_(True),
+            PrincipalRecord.role.in_(("analyst", "pii_viewer", "admin")),
         )
-    )
-    if row is None or row.role not in ("analyst", "pii_viewer", "admin"):
+        .values(last_used_at=func.now())
+        .returning(
+            PrincipalRecord.id,
+            PrincipalRecord.user_id,
+            PrincipalRecord.tenant_id,
+            PrincipalRecord.role,
+        )
+    ).one_or_none()
+    if row is None:
         raise AppError("UNAUTHENTICATED", "身份验证失败", 401)
-    session.execute(
-        update(PrincipalRecord).where(PrincipalRecord.id == row.id).values(last_used_at=func.now())
-    )
     return Principal(row.id, row.user_id, row.tenant_id, cast(Role, row.role))
 
 

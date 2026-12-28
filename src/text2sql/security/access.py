@@ -73,9 +73,29 @@ def allowed_tables(session: Session, actor: Principal, bundle: ReleaseBundle) ->
     )
 
 
+def _lock_actor(session: Session, actor: Principal) -> None:
+    """Bind this write to the authenticated identity for the whole transaction."""
+    # HTTP authentication committed in a separate session. FOR SHARE allows
+    # concurrent decisions but blocks a role change or disable until commit.
+    current = session.scalar(
+        select(PrincipalRecord.id)
+        .filter_by(
+            id=actor.principal_id,
+            user_id=actor.user_id,
+            tenant_id=actor.tenant_id,
+            role=actor.role,
+            active=True,
+        )
+        .with_for_update(read=True)
+    )
+    if current is None:
+        raise AppError("FORBIDDEN", "身份或权限已变更，请重新认证", 403)
+
+
 def apply(
     session: Session, actor: Principal, bundle: ReleaseBundle, name: str, reason: str
 ) -> TableAccessRequest:
+    _lock_actor(session, actor)
     uid = live_tables(session, bundle).get(name)
     if uid is None:
         raise AppError("NOT_FOUND", "当前版本无此表", 404)
@@ -104,6 +124,7 @@ def decide(
 ) -> TableAccessRequest:
     if actor.role != "admin":
         raise AppError("FORBIDDEN", "需要管理员权限", 403)
+    _lock_actor(session, actor)
     row = session.scalar(
         select(TableAccessRequest)
         .filter_by(id=request_id, tenant_id=actor.tenant_id, datasource_id=source)
@@ -124,9 +145,9 @@ def decide(
         return row
     if action == "APPROVE":
         active = session.scalar(
-            select(PrincipalRecord.id).filter_by(
-                id=row.principal_id, tenant_id=actor.tenant_id, active=True
-            )
+            select(PrincipalRecord.id)
+            .filter_by(id=row.principal_id, tenant_id=actor.tenant_id, active=True)
+            .with_for_update(read=True)
         )
         bundle = load_active_bundle(session, source)
         if not active or live_tables(session, bundle).get(row.table_name) != row.table_uuid:
