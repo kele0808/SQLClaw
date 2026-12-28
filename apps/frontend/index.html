@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SQLClaw · 数据查询</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header><div class="bar">
+    <strong><span class="brand">◩</span> SQLClaw</strong>
+    <span id="source">尚未连接</span>
+    <button id="disconnect" class="quiet" hidden>断开连接</button>
+  </div></header>
+  <main>
+    <section class="intro">
+      <svg viewBox="0 0 200 136" fill="none" aria-hidden="true" stroke-linejoin="round">
+        <g stroke="#37867a" stroke-width="1.6">
+          <path d="M8 88 85 51l102 42-76 38Z" fill="#d4e9df"/>
+          <path d="M8 75 85 38l102 42-76 38Z" fill="#a5d9c8"/>
+          <path d="M8 62 85 25l102 42-76 38Z" fill="#fff"/>
+          <path d="m34 50 102 42M60 37l102 42M42 76l77-37M77 90l76-37"/>
+          <path d="m42 76 26-13 34 14-25 13Z" fill="#007566"/>
+          <path d="M102 77V36l26-13v41Z" fill="#ffcd79"/>
+          <path d="M102 77V36L68 22v41Z" fill="#ffe7b8"/>
+          <path d="m68 22 26-13 34 14-26 13Z" fill="#fff7e4"/>
+        </g>
+      </svg>
+      <small>SQLCLAW　/　QUERY</small>
+      <h1>数据查询</h1>
+      <p>用自然语言提问，核对统计口径和执行的 SQL。</p>
+    </section>
+    <form id="connect" class="panel">
+      <label for="key">个人 API Key</label>
+      <div class="row">
+        <input id="key" type="password" autocomplete="off" required placeholder="输入你的 API Key">
+        <button>连接数据源</button>
+      </div>
+      <p>密钥只保存在当前标签页会话中。使用共享设备时，请在结束后断开连接。</p>
+    </form>
+    <div id="workspace" hidden>
+      <form id="ask" class="panel">
+        <label for="question">新问题</label>
+        <textarea id="question" required rows="3" maxlength="1000" placeholder="例如，上个月各部门处理了多少工单？"></textarea>
+        <div class="row"><button type="button" class="quiet" id="permissions">我的表权限</button>
+          <button>查询　→</button></div>
+      </form>
+      <section id="access" class="panel" hidden>
+        <h2>我的表权限</h2>
+        <div id="tables"></div>
+        <form id="apply">
+          <label for="table">申请访问</label>
+          <select id="table" required></select>
+          <div class="row"><input id="reason" required maxlength="500" aria-label="申请理由" placeholder="说明使用目的"><button>提交申请</button></div>
+        </form>
+      </section>
+      <section id="result" class="panel" hidden></section>
+      <form id="follow" class="row" hidden>
+        <input id="message" required maxlength="1000" aria-label="追问" placeholder="继续追问，例如，按周拆分">
+        <button>追问　→</button>
+      </form>
+    </div>
+    <p id="notice" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

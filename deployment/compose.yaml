@@ -4,7 +4,50 @@
 # `docker compose -f deployment/compose.yaml up -d` starts databases only.
 name: text2sql
 
+x-application: &application
+  profiles: [app]
+  image: sqlclaw:local
+  build:
+    context: ..
+    dockerfile: deployment/docker/Dockerfile
+  environment:
+    T2S_ENV: dev
+    T2S_DATASOURCE_ID: local_mysql80
+    T2S_SYSTEM_DB_URL: postgresql+psycopg://t2s:t2s_local_only@pg:5432/t2s_system
+    T2S_BUSINESS_DB_URL: mysql+pymysql://t2s_ro:t2s_ro_local_only@mysql80:3306/t2s_business
+    T2S_EXPLAIN_DB_URL: mysql+pymysql://t2s_explain:t2s_explain_local_only@mysql80:3306/t2s_business
+    T2S_TENANT_DB_URLS: &tenants >-
+      {"1001":"mysql+pymysql://t2s_t1001:t2s_t1001_local_only@mysql80:3306/t2s_t1001",
+       "1002":"mysql+pymysql://t2s_t1002:t2s_t1002_local_only@mysql80:3306/t2s_t1002",
+       "1003":"mysql+pymysql://t2s_t1003:t2s_t1003_local_only@mysql80:3306/t2s_t1003"}
+    T2S_EVAL_TENANT_DB_URLS: *tenants
+
 services:
+  api:
+    <<: *application
+    depends_on: &databases
+      pg: {condition: service_healthy}
+      mysql80: {condition: service_healthy}
+      mysql57: {condition: service_healthy}
+    ports: ["127.0.0.1:8000:8000"]
+    command:
+      - sh
+      - -ec
+      - alembic upgrade head && exec uvicorn apps.api.main:app --host 0.0.0.0 --no-access-log
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/readyz', timeout=5)"]
+      interval: 5s
+      timeout: 6s
+      retries: 20
+      start_period: 20s
+
+  worker:
+    <<: *application
+    depends_on:
+      <<: *databases
+      api: {condition: service_healthy}
+    command: ["python", "-m", "text2sql.jobs.worker"]
+
   pg:
     image: pgvector/pgvector:pg16
     environment:

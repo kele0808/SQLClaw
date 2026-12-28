@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     )
 
     env: Literal["dev", "test", "prod"] = "dev"
+    ui_enabled: bool = True
     llm_provider: Literal["fake", "openai_compatible"] = "fake"
     llm_base_url: str | None = None
     llm_model: str | None = Field(default=None, max_length=142)

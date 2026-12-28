@@ -98,6 +98,14 @@ After migration, everyone starts with no table grants, including admins. Tenant 
 
 Run `uv run python -m text2sql.metadata sync-and-diff` to compare the current schema with the active release. Admins can inspect change events and unresolved dependencies at `GET /api/v1/metadata/changes`. Confirming a rename never transfers personal grants. See the [evolution guide](docs/plans/09-evolution.md).
 
+## Query UI and release checklist
+
+Run `docker compose -f deployment/compose.yaml --profile app up -d --build --wait` to start the local API and worker alongside the databases. Check `/readyz` and open [the query page](http://127.0.0.1:8000/ui/). The profile migrates the local system database. The default scripted provider has no model replies. A working query requires a seeded demo, an active release, approved personal grants and a configured model. See the [operator guide](docs/learning/11-delivery.md).
+
+For a manual check, sign in with a personal key, request a table, have an administrator approve it, ask a question, choose a clarification, adjust the time range, follow up and submit feedback. Verify a value containing `<script>` stays literal and disconnect to clear the tab session.
+
+Before publishing, run `uv run pytest tests/security -q` and the database-backed checks in [Gateway security](.github/workflows/security.yml) on disposable instances. Require every bypass case to pass, verify the candidate's agent verdict, review per-question regressions and record the reason. See [publication and rollback](docs/plans/09-publication.md).
+
 ## Further reading
 
 [Architecture and roadmap](docs/architecture.md) · [Implementation plans](docs/plans/) · [Research](docs/research/README.md) · [Engineering notes](docs/learning/README.md) · [Development checks](AGENTS.md)

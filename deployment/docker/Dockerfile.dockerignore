@@ -1,0 +1,16 @@
+**
+!README.md
+!pyproject.toml
+!uv.lock
+!alembic.ini
+!migrations/**
+!src/text2sql/**
+!apps/api/**
+!apps/frontend/**
+!benchmarks/acceptance/**
+!semantic_definitions/ticket_demo/**
+!prompts/**
+!deployment/mysql/ticket_demo/schema.sql
+**/__pycache__
+**/*.pyc
+**/.env*

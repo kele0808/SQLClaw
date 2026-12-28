@@ -62,3 +62,31 @@
 - [PostgreSQL 行级锁](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS)说明并发更新的等待和锁释放条件。
 - [SParC](https://aclanthology.org/P19-1443/) 与 [CoSQL](https://aclanthology.org/D19-1204/) 讨论上下文相关问题和对话式查询评测。
 - [FastAPI 响应模型](https://fastapi.tiangolo.com/tutorial/response-model/)说明如何限制返回字段。应用还需单独执行对象归属和当前授权检查。
+
+## 7　发布、管理接口与交付验证
+
+- D3 的[发布计划](09-publication.md)解释如何选择对照运行、检查当前结构、处理重复漂移和记录强制回滚。管理入口共用同一个事务服务。测试结果不能充当正式发布凭证。
+- D4 的管理接口覆盖候选构建、查询、发布、回滚与评测入队。评测任务只收 predictor、release_id。目标版本从快照推导，requested_by 取登录身份，查询任务时重新验证 release 的来源。
+- D5 的[查询页面计划](09-query-ui.md)覆盖个人表申请与查询交互。D6 的[容器计划](09-container.md)说明进程启动顺序与开发凭证边界。
+- D7 仍需业务审核全部 50 题、配置已批准的模型并在两个目标库获得真实通过结论。禁止把单元测试、模拟模型调用或 gold_sql 跑分归档为验收通过。
+
+### D4 指标计算计划与样例
+
+先在 PostgreSQL 插入八条记录。排除其他租户、窗口外记录和离线评测主体后剩五条。一条失败的兜底也进入分子，fallback_ratio 为 1/5。三次澄清里仅两次已等待满 24 小时，其中一次有及时回复，放弃率为 1/2。同一个问题在同一类别下修复两次只算一次，防止多次调用放大成功率。让 P95 对 100、200、300、400、500 毫秒返回 480，验证连续分位数插值。
+
+GET /api/v1/metrics?days=7 是管理员接口。days 可取 1 到 3650，按请求时间向前滚动。一个 PostgreSQL 语句读取同一快照。结果只包含计数、比例和耗时，不返回问题、SQL、执行结果或主体标识。
+
+| 字段 | 口径 |
+| --- | --- |
+| total、by_status | 本租户、本数据源的在线请求，包括尚未结束的请求 |
+| fallback_ratio、fallback_by_reason | 总兜底数或某个原因的兜底数除以全部请求，缺少原因归入 UNKNOWN |
+| clarification_ratio、abandonment_ratio | 澄清数除以全部请求。放弃率只统计结束满 24 小时的澄清，检查同一人在随后 24 小时内有无直接续问 |
+| adjustment_ratio | 携带 edits 的续问占已记录该信号的续问比例。自然语言中出现“调整统计口径”不算结构化操作 |
+| repair_success | 按追踪中的 repair_category 分组，发生修复且最终完成的查询占该类别已结束查询的比例 |
+| p50_ms、p95_ms、llm_tokens、trace_coverage | 已结束查询耗时分位数、输入输出 token 总和、有非空 trace_id 的请求占比 |
+| open_stale | 数据源当前所有未解决标记。这个值不受时间窗口限制 |
+| draft_ratio | 有实际执行结果且记录了口径状态的查询中，使用 DRAFT 指标、维度或枚举的比例。零行结果也计入，预览排除 |
+
+分母为空返回 null，分组没有样本返回空对象。迁移 0009b 为历史请求保留未知值，不从问题文本反推操作，也不使用当前语义定义改写历史。DRAFT 与 REVIEWING 同样可能显示未确认提示，指标只计 DRAFT。
+
+参考 [PostgreSQL 聚合函数](https://www.postgresql.org/docs/current/functions-aggregate.html)和 [时间函数](https://www.postgresql.org/docs/current/functions-datetime.html)。now() 适用于统计窗口。重复漂移与候选创建的先后顺序使用 clock_timestamp()，因为一个事务里的 now() 始终相同。

@@ -98,6 +98,14 @@ uv run python -m text2sql.metadata values show
 
 `uv run python -m text2sql.metadata sync-and-diff` 会将当前结构与活跃发布版本比较，并标记失效依赖。管理员可以通过 `GET /api/v1/metadata/changes` 检查历史变化与未解决的标记。确认改名不会转移个人授权。详见[演进与复核指南](docs/plans/09-evolution.md)。
 
+## 查询页面与发布检查
+
+运行 `docker compose -f deployment/compose.yaml --profile app up -d --build --wait` 启动本地应用与数据库。API 会迁移本地系统库。访问 `/readyz` 后打开[查询页](http://127.0.0.1:8000/ui/)。默认模拟模型没有预设回答。完成一次真实查询还需示例数据、活跃版本、个人授权和可用模型，详见[操作指南](docs/learning/11-delivery.md)。
+
+人工走查时先用个人密钥连接，申请一张表，由管理员审批。提问后选择澄清项、调整时间口径、追问并发送反馈。验证含 `<script>` 的单元格按原文显示，断开后不再显示上一个人的结果。
+
+发布前执行 `uv run pytest tests/security -q`，在隔离库执行 [Gateway security](.github/workflows/security.yml) 中的集成测试。确认绕过测试全部拦截，核实候选的 agent 评测与逐题退化说明，再按[发布与回滚计划](docs/plans/09-publication.md)操作。
+
 ## 延伸阅读
 
 [架构与路线图](docs/architecture.md) · [实现计划](docs/plans/) · [调研笔记](docs/research/README.md) · [工程笔记](docs/learning/README.md) · [开发检查](AGENTS.md)

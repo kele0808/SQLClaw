@@ -25,9 +25,9 @@ uv run python -m text2sql.evaluation run --target mysql80 --predictor gold_sql -
 uv run python -m text2sql.evaluation report 1
 ```
 
-切到 5.7 时同时更换 `T2S_DATASOURCE_ID`、`T2S_BUSINESS_DB_URL`、`T2S_EVAL_TENANT_DB_URLS` 和 `--target`，再为该数据源创建独立 release。评测只读账号和指纹连接须指向同一实例。使用 `--questions acc_001,acc_002` 定位回归。worker 的 `evaluation.run` 只接受 predictor、target、release_id、requested_by 四个字段。
+切到 5.7 时同时更换 `T2S_DATASOURCE_ID`、`T2S_BUSINESS_DB_URL`、`T2S_EXPLAIN_DB_URL`、`T2S_TENANT_DB_URLS`、`T2S_EVAL_TENANT_DB_URLS` 和 `--target`，再为该数据源创建独立 release。评测只读账号和指纹连接须指向同一实例。使用 `--questions acc_001,acc_002` 定位回归。worker 的 `evaluation.run` 只接受 predictor、target、release_id、requested_by 四个字段。
 
-在 `reports/eval/<run_id>/` 阅读报告。指纹变动记为 INVALID。单题错误计入分母，后续题继续。多轮题等 Spec 09 接入。对照只选数据集和指纹一致的历史，规模曲线还会排除部分题目运行。金标准自比可发现视图库、方言、数据或比对器故障，无法衡量模型能力。
+在 `reports/eval/<run_id>/` 阅读报告。指纹变动记为 INVALID。单题错误计入分母，后续题继续。多轮题使用 agent 或 gold_ir 运行，gold_sql 会跳过这些题。对照只选数据集和指纹一致的历史，规模曲线还会排除部分题目运行。金标准自比可发现视图库、方言、数据或比对器故障，无法衡量模型能力。
 
 ### 参考资料
 

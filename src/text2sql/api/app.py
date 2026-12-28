@@ -4,6 +4,8 @@ from text2sql import __version__
 from text2sql.api.errors import register_error_handlers
 from text2sql.api.middleware import TraceIdMiddleware
 from text2sql.api.routes import access, changes, health, history, operations, query, releases
+from text2sql.api.ui import QueryUI
+from text2sql.core.config import get_settings
 
 API_V1_PREFIX = "/api/v1"
 
@@ -25,4 +27,6 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
     app.include_router(health.router)
     app.include_router(build_api_v1_router())
+    if get_settings().ui_enabled:
+        app.mount("/ui", QueryUI(), name="ui")
     return app
