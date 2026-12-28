@@ -41,23 +41,36 @@ def confirm_rename(session: Session, source: str, mapping: RenameMapping, actor:
     if not pair or not actor.strip() or len(actor) > 128:
         raise AppError("RENAME_INVALID", "需要活跃版本和审核人", 422)
     _, start, end = pair
-    events = session.scalars(
-        select(MetadataChangeEvent).filter_by(
-            datasource_id=source, from_snapshot_id=start, to_snapshot_id=end, superseded=False
-        )
-    )
-    keys = {(e.kind, e.object_key) for e in events}
     kind = mapping.object_type
+    # A recreated name has both events. The diff pairs it by name first,
+    # so accepting either half as a rename would record an unusable mapping.
+    endpoints = session.execute(
+        select(MetadataChangeEvent.kind, MetadataChangeEvent.object_key)
+        .filter_by(
+            datasource_id=source,
+            from_snapshot_id=start,
+            to_snapshot_id=end,
+            object_type=kind,
+            superseded=False,
+        )
+        .where(MetadataChangeEvent.object_key.in_((mapping.old_key, mapping.new_key)))
+    )
+    removed, added = set(), set()
+    for event_kind, key in endpoints:
+        if event_kind == kind + "_REMOVED":
+            removed.add(key)
+        elif event_kind == kind + "_ADDED":
+            added.add(key)
     if (
         mapping.old_key == mapping.new_key
-        or (kind + "_REMOVED", mapping.old_key) not in keys
-        or (kind + "_ADDED", mapping.new_key) not in keys
+        or removed != {mapping.old_key}
+        or added != {mapping.new_key}
         or (
             kind == "COLUMN"
             and mapping.old_key.partition(".")[0] != mapping.new_key.partition(".")[0]
         )
     ):
-        raise AppError("RENAME_INVALID", "请先对同一表或字段的删除与新增执行 diff", 422)
+        raise AppError("RENAME_INVALID", "需要唯一的删除和新增配对，同名重建不可映射", 422)
     for row in _mappings(session, source, start, end):
         if row.object_type == kind and (
             row.old_key == mapping.old_key or row.new_key == mapping.new_key
@@ -87,12 +100,31 @@ def _mappings(session: Session, source: str, start: int, end: int) -> list[Renam
     ]
 
 
+def _superseded_removals(session: Session, event: MetadataChangeEvent) -> set[int]:
+    """Look up the rename's prior evidence once for all affected dependencies."""
+    if not event.kind.endswith("_RENAMED"):
+        return set()
+    return set(
+        session.scalars(
+            select(MetadataChangeEvent.id).filter_by(
+                datasource_id=event.datasource_id,
+                from_snapshot_id=event.from_snapshot_id,
+                to_snapshot_id=event.to_snapshot_id,
+                kind=event.object_type + "_REMOVED",
+                object_key=event.object_key,
+                superseded=True,
+            )
+        )
+    )
+
+
 def _record_impact(
     session: Session, event: MetadataChangeEvent, report: ImpactReport, actor: str
 ) -> None:
     detail = f"#{event.id} {event.kind} {event.object_key}"
     if event.kind.endswith("_RENAMED") and event.after:
         detail += f" → {event.after['key']}，请更新语义定义"
+    replaced = _superseded_removals(session, event)
     for item in report.items:
         mark = session.scalar(
             select(MetadataStaleMark)
@@ -103,17 +135,18 @@ def _record_impact(
                 resolved_at=None,
             )
             .with_for_update()
+            .execution_options(populate_existing=True)
         )
-        if mark and detail in mark.detail.splitlines():
-            continue
-        # Preserve manual reasons. When a rename supersedes the inferred drop,
-        # move the open reference without losing the original evidence.
-        if mark and mark.source == "SCHEMA_DIFF" and mark.change_event_id:
-            prior = session.get(MetadataChangeEvent, mark.change_event_id)
-            if prior and prior.superseded:
+        if mark:
+            # Repair old references on replay even if the detail was already appended.
+            if mark.change_event_id in replaced:
                 mark.change_event_id = event.id
-                mark.reason_code = item.reason_code
+                # A manual hold can outlive its original automatic diagnosis.
+                if mark.source == "SCHEMA_DIFF":
+                    mark.reason_code = item.reason_code
                 session.flush()
+            if detail in mark.detail.splitlines():
+                continue
         mark_stale(
             session,
             datasource_id=event.datasource_id,

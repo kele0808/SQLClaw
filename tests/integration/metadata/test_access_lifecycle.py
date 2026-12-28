@@ -66,6 +66,8 @@ def test_same_name_does_not_restore_grants(
 ) -> None:
     """Even an identical schema cannot make an old UUID authoritative again."""
     from text2sql.metadata.jobs import run_sync
+    from text2sql.metadata.publisher import rollback_release
+    from text2sql.metadata.stale import load_open_stale
     from text2sql.security.access import allowed_tables, personal_status
 
     source = mysql_fixture.datasource_id
@@ -104,6 +106,26 @@ def test_same_name_does_not_restore_grants(
         assert stale.value.status_code == 409
         fresh = apply(session, reader, current, "t_employee", "reapply")
         assert fresh.table_uuid != granted.table_uuid and fresh.status == "PENDING"
+
+    # Restoring the pointer cannot restore the physical object or its grants.
+    with pytest.raises(AppError) as incompatible, session_scope() as session:
+        rollback_release(session, datasource_id=source, actor="ops", reason="restore")
+    assert incompatible.value.code == "RELEASE_GATE_FAILED"
+    with session_scope() as session:
+        assert load_active_bundle(session, source).release_id == current.release_id
+        report = rollback_release(
+            session, datasource_id=source, actor="ops", reason="emergency", force=True
+        )
+        assert ("TABLE", "t_employee") in report.incompatible
+    with session_scope() as session:
+        restored = load_active_bundle(session, source)
+        assert restored.release_id == original.release_id
+        assert load_open_stale(session, source).is_stale("TABLE", "t_employee")
+        assert not allowed_tables(session, reader, restored)
+        assert "t_employee" not in personal_status(session, reader, restored)
+        with pytest.raises(AppError) as blocked:
+            decide(session, admin, source, fresh.id, "APPROVE", "wrong version")
+        assert blocked.value.status_code == 409
 
 
 @pytest.mark.parametrize("revoke", [False, True])

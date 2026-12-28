@@ -14,7 +14,7 @@ from text2sql.metadata.evolution.jobs import run_sync_and_diff
 from text2sql.metadata.evolution.models import MetadataChangeEvent
 from text2sql.metadata.jobs import run_sync
 from text2sql.metadata.release import activate_release
-from text2sql.metadata.stale import load_open_stale
+from text2sql.metadata.stale import load_open_stale, mark_stale
 from text2sql.release.builder import build_candidate_release
 from text2sql.release.bundle import load_active_bundle
 
@@ -60,6 +60,20 @@ def test_diff_against_active_then_confirm_rename(
         assert not stale.is_stale("COLUMN", "t_work_order.assignee_id")
         active = load_active_bundle(session, source)
         assert "ex_process_department" not in {e.id for e in active.semantic.examples(stale)}
+        # Escalate one automatic mark before the reviewer explains the removal.
+        manual_id = mark_stale(
+            session,
+            datasource_id=source,
+            object_type="COLUMN",
+            object_key="t_work_order.handler_id",
+            reason_code="OWNER_REVIEW",
+            detail="confirm with owner",
+            source="MANUAL",
+            created_by="owner",
+        )
+        held = session.get(MetadataStaleMark, manual_id)
+        assert held and held.change_event_id
+        original_event = held.change_event_id
     assert (
         main(
             [
@@ -76,7 +90,7 @@ def test_diff_against_active_then_confirm_rename(
         )
         == 0
     )
-    for _ in range(2):
+    for attempt in range(2):
         assert main(["diff"]) == 0
         with session_scope() as session:
             events = session.scalars(select(MetadataChangeEvent).filter_by(superseded=False)).all()
@@ -87,8 +101,18 @@ def test_diff_against_active_then_confirm_rename(
                 "UNIQUE_INDEX_REMOVED",
             ]
             marks = session.scalars(select(MetadataStaleMark)).all()
+            held = session.get(MetadataStaleMark, manual_id)
+            renamed = next(e for e in events if e.kind == "COLUMN_RENAMED")
+            assert held and held.change_event_id == renamed.id
+            assert held.source == "MANUAL" and held.reason_code == "OWNER_REVIEW"
+            assert held.resolved_at is None and held.detail.count("confirm with owner") == 1
+            prior = session.get(MetadataChangeEvent, original_event)
+            assert prior and prior.superseded and f"#{prior.id} " in held.detail
             assert all(m.change_event_id in {e.id for e in events} for m in marks)
             assert all(m.detail.count("assignee_id") <= 1 for m in marks)
+            if attempt == 0:
+                # Older releases appended the rename detail but kept the old link.
+                held.change_event_id = original_event
             assert any(
                 m.reason_code == "UNIQUENESS_LOST" and m.object_key == "work_order_sla_policy"
                 for m in marks
@@ -140,3 +164,56 @@ def test_diff_against_active_then_confirm_rename(
     ]
     with session_scope() as session:
         assert not allowed_tables(session, analyst, active)
+
+
+def test_rename_requires_unambiguous_endpoints(
+    mysql_fixture: MysqlFixture, ticket_schema: Path
+) -> None:
+    from text2sql.core.errors import AppError
+    from text2sql.metadata.evolution.diff import RenameMapping, Target
+    from text2sql.metadata.evolution.models import MetadataRenameMapping
+    from text2sql.metadata.evolution.store import confirm_rename, reconcile
+
+    source = mysql_fixture.datasource_id
+    execute = mysql_fixture.execute
+    for name in ("probe_reused", "probe_old"):
+        execute(f"CREATE TABLE {name}(id INT PRIMARY KEY)")
+        execute(f"ALTER TABLE t_employee ADD COLUMN {name} INT")
+    run_sync("baseline")
+    with session_scope() as session:
+        rid = build_candidate_release(
+            session, datasource_id=source, semantic_dir=ticket_schema, created_by="ops"
+        )
+        activate_release(session, rid, actor="ops", reason="baseline")
+
+    for name in ("probe_reused", "probe_old"):
+        execute(f"DROP TABLE {name}")
+        execute(f"ALTER TABLE t_employee DROP COLUMN {name}")
+    run_sync("observe absence")
+    for name in ("probe_reused", "probe_new"):
+        execute(f"CREATE TABLE {name}(id INT PRIMARY KEY)")
+        execute(f"ALTER TABLE t_employee ADD COLUMN {name} INT")
+    run_sync_and_diff("replacement")
+
+    targets: tuple[tuple[Target, str], ...] = (("TABLE", ""), ("COLUMN", "t_employee."))
+    for kind, prefix in targets:
+        old, reused, new = (prefix + "probe_" + part for part in ("old", "reused", "new"))
+        for left, right in ((reused, new), (old, reused)):
+            with session_scope() as session, pytest.raises(AppError) as invalid:
+                confirm_rename(session, source, RenameMapping(kind, left, right), "ops")
+            assert invalid.value.code == "RENAME_INVALID" and invalid.value.status_code == 422
+        with session_scope() as session:
+            assert not session.scalar(select(MetadataRenameMapping).filter_by(object_type=kind))
+            confirm_rename(session, source, RenameMapping(kind, old, new), "ops")
+
+    for _ in range(2):
+        with session_scope() as session:
+            result = reconcile(session, source, "ops")
+            for kind, prefix in targets:
+                assert {
+                    (e.kind, e.object_key) for e in result.changes if e.object_type == kind
+                } == {
+                    (kind + "_RENAMED", prefix + "probe_old"),
+                    (kind + "_REMOVED", prefix + "probe_reused"),
+                    (kind + "_ADDED", prefix + "probe_reused"),
+                }
