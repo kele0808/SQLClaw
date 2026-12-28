@@ -2,22 +2,41 @@ name: Gateway security
 on: [push, pull_request]
 permissions:
   contents: read
+
 jobs:
-  policy-and-grants:
+  quality:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - name: Run unit tests without database credentials
+        run: |
+          uv run pytest -q --junitxml="$RUNNER_TEMP/unit.xml"
+          uv run python -m tests.ci_report "$RUNNER_TEMP/unit.xml"
+      - run: uv build --wheel
+
+  policy-and-grants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked
       - run: uv run pytest tests/security -q
       - run: docker compose -f deployment/compose.yaml up -d --wait
-      - name: Verify grants and cancellation on disposable MySQL instances
+      - name: Run the full PostgreSQL and MySQL integration suites
+        # Schema fixtures share databases. Do not parallelize these tests.
         run: |
           set -a
           source .env.example
           set +a
           export T2S_TEST_SEED_DEMO=1
-          uv run pytest tests/security tests/integration/security/test_query_cancellation.py tests/integration/security/test_db_errors.py -m integration -q
+          uv run pytest -m integration -q --junitxml="$RUNNER_TEMP/integration.xml"
+          uv run python -m tests.ci_report "$RUNNER_TEMP/integration.xml"
       - if: always()
         run: docker compose -f deployment/compose.yaml down --volumes
