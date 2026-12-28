@@ -10,6 +10,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v7
+        with:
+          # The integration job populates the shared cache. This job only restores it.
+          save-cache: false
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
