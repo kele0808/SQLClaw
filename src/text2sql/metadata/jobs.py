@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from text2sql.core.config import get_settings
 from text2sql.core.errors import INTERNAL_ERROR, METADATA_SNAPSHOT_NOT_FOUND, AppError
@@ -19,11 +20,17 @@ from text2sql.db.business import get_business_engine
 from text2sql.db.system import session_scope
 from text2sql.jobs.queue import NonRetryableJobError
 from text2sql.jobs.worker import current_job_lease_lost, register
-from text2sql.metadata.catalog.repository import latest_snapshot_id, load_snapshot, save_snapshot
+from text2sql.metadata.catalog.repository import (
+    SaveResult,
+    latest_snapshot_id,
+    load_snapshot,
+    save_snapshot,
+)
 from text2sql.metadata.catalog.value_store import save_value_build
 from text2sql.metadata.collector.mysql import collect_snapshot
 from text2sql.metadata.collector.values import collect_values, live_row_estimates
 from text2sql.metadata.release import get_active_release_id, get_release
+from text2sql.metadata.snapshot import SnapshotData
 from text2sql.metadata.value_index import plan_value_columns
 from text2sql.release.bundle import load_bundle
 
@@ -57,6 +64,21 @@ def _check_lease() -> None:
         raise RuntimeError("job lease lost")
 
 
+@contextmanager
+def sync_transaction(source: str) -> Iterator[tuple[Session, SnapshotData, SaveResult]]:
+    """Collect outside PostgreSQL and commit only against the observed snapshot."""
+    _check_lease()
+    with session_scope() as session:
+        baseline = latest_snapshot_id(session, source)
+    data = collect_snapshot(get_business_engine(), source)
+    with session_scope() as session:
+        _check_lease()
+        saved = save_snapshot(session, data, expected_latest=baseline)
+        # Diff, stale marks and dependent jobs share the snapshot's transaction.
+        yield session, data, saved
+        _check_lease()
+
+
 def run_sync(requested_by: str) -> SyncResult:
     datasource_id = get_settings().datasource_id
     started = time.perf_counter()
@@ -64,21 +86,17 @@ def run_sync(requested_by: str) -> SyncResult:
         "metadata_sync_started",
         extra={"datasource_id": datasource_id, "requested_by": requested_by},
     )
-    data = collect_snapshot(get_business_engine(), datasource_id)
-    with session_scope() as session:
-        _check_lease()
-        saved = save_snapshot(session, data)
-        _check_lease()
-    result = SyncResult(
-        snapshot_id=saved.snapshot_id,
-        unchanged=saved.unchanged,
-        table_count=len(data.tables),
-        column_count=sum(len(t.columns) for t in data.tables),
-        flagged_comment_count=sum(
-            bool(t.comment_flags) + sum(bool(c.comment_flags) for c in t.columns)
-            for t in data.tables
-        ),
-    )
+    with sync_transaction(datasource_id) as (_, data, saved):
+        result = SyncResult(
+            snapshot_id=saved.snapshot_id,
+            unchanged=saved.unchanged,
+            table_count=len(data.tables),
+            column_count=sum(len(t.columns) for t in data.tables),
+            flagged_comment_count=sum(
+                bool(t.comment_flags) + sum(bool(c.comment_flags) for c in t.columns)
+                for t in data.tables
+            ),
+        )
     logger.info(
         "metadata_sync_finished",
         extra={

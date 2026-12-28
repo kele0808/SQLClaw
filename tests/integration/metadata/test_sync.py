@@ -175,3 +175,72 @@ def test_lost_lease_aborts_instead_of_publishing_partial_build(
     with session_scope() as session:
         latest = latest_value_build(session, mysql_fixture.datasource_id)
         assert latest is not None and latest.build_id == previous.build_id
+
+
+@pytest.mark.parametrize("kind", [SYNC_KIND, "metadata.sync_and_diff"])
+def test_late_collection_cannot_retire_new_identity(
+    metadata_db: Engine, mysql_fixture: MysqlFixture, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    from sqlalchemy import func, select, update
+    from sqlalchemy.orm import Session
+
+    from text2sql.metadata.catalog import repository
+    from text2sql.metadata.catalog.models import MetadataSnapshot, MetadataStaleMark
+    from text2sql.metadata.evolution.models import MetadataChangeEvent
+    from text2sql.metadata.release import activate_release, create_release
+    from text2sql.metadata.snapshot import SnapshotData
+
+    source = mysql_fixture.datasource_id
+    worker.load_handler_modules()
+    if kind != SYNC_KIND:
+        run_sync("baseline")
+    with session_scope() as session:
+        job_id = enqueue(session, kind, {"datasource_id": source, "requested_by": "slow"})
+
+    upsert = repository._upsert_datasource
+    winners: list[SchemaSnapshot] = []
+
+    def commit_newer_first(session: Session, data: SnapshotData) -> None:
+        # Pause after the MySQL read but before the source lock. A second
+        # connection commits a newer structure while this attempt is in flight.
+        monkeypatch.setattr(repository, "_upsert_datasource", upsert)
+        mysql_fixture.execute("ALTER TABLE t_customer ADD COLUMN new_level INT")
+        winner = _load(run_sync("fast").snapshot_id)
+        winners.append(winner)
+        if kind != SYNC_KIND:
+            # Make the fast snapshot active. Publishing the slow sample would
+            # now report a false column removal and freeze an existing column.
+            with session_scope() as writer:
+                rid = create_release(
+                    writer, datasource_id=source, snapshot_id=winner.snapshot_id, created_by="ops"
+                )
+                activate_release(writer, rid, actor="ops", reason="concurrent activation")
+        upsert(session, data)
+
+    monkeypatch.setattr(repository, "_upsert_datasource", commit_newer_first)
+    assert worker.run_once(lease_s=60)
+    (winner,) = winners
+    column = winner.column("t_customer", "new_level")
+    assert column
+    with session_scope() as session:
+        assert repository.latest_snapshot_id(session, source) == winner.snapshot_id
+        job = session.get(Job, job_id)
+        assert job and (job.status, job.attempts) == ("queued", 1)
+        assert session.scalar(select(func.count()).select_from(Job)) == 1
+        assert not session.scalar(select(MetadataChangeEvent))
+        assert not session.scalar(select(MetadataStaleMark))
+        assert "采集期间快照已更新" in (job.last_error or "")
+        session.execute(update(Job).where(Job.id == job_id).values(run_after=func.now()))
+
+    assert worker.run_once(lease_s=60)
+    with session_scope() as session:
+        job = session.get(Job, job_id)
+        assert job and (job.status, job.attempts) == ("succeeded", 2)
+        assert not session.scalar(select(MetadataChangeEvent))
+        assert not session.scalar(select(MetadataStaleMark))
+        assert session.scalar(select(func.count()).select_from(Job)) == 1
+        assert session.scalar(select(func.count()).select_from(MetadataSnapshot)) == (
+            1 if kind == SYNC_KIND else 2
+        )
+    latest = _load(run_sync("verify").snapshot_id).column("t_customer", "new_level")
+    assert latest and latest.object_uuid == column.object_uuid

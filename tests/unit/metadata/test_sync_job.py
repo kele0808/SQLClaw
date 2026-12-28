@@ -54,13 +54,17 @@ def test_run_sync_counts_and_logs(
     def fake_scope() -> Iterator[object]:
         yield object()
 
-    def fake_save(session: Any, snapshot: SnapshotData) -> SaveResult:
+    def fake_save(
+        session: Any, snapshot: SnapshotData, *, expected_latest: int | None
+    ) -> SaveResult:
+        assert expected_latest == 6
         saved.append(snapshot)
         return SaveResult(snapshot_id=7, unchanged=False)
 
     monkeypatch.setattr(jobs, "get_business_engine", lambda: object())
     monkeypatch.setattr(jobs, "collect_snapshot", lambda engine, ds: data)
     monkeypatch.setattr(jobs, "session_scope", fake_scope)
+    monkeypatch.setattr(jobs, "latest_snapshot_id", lambda session, ds: 6)
     monkeypatch.setattr(jobs, "save_snapshot", fake_save)
     with caplog.at_level(logging.INFO):
         result = jobs.run_sync("tester")

@@ -3,13 +3,14 @@
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from text2sql.core.errors import METADATA_SNAPSHOT_NOT_FOUND, AppError
+from text2sql.core.errors import METADATA_SNAPSHOT_NOT_FOUND, METADATA_SYNC_CONFLICT, AppError
 from text2sql.metadata.catalog.models import (
     MetadataColumn,
     MetadataDatasource,
@@ -88,7 +89,12 @@ def latest_snapshot_id(session: Session, datasource_id: str) -> int | None:
     )
 
 
-def save_snapshot(session: Session, data: SnapshotData) -> SaveResult:
+def save_snapshot(
+    session: Session,
+    data: SnapshotData,
+    *,
+    expected_latest: int | None | Literal["unchecked"] = "unchecked",
+) -> SaveResult:
     """Deduplicate only adjacent snapshots so a recreated object gets a fresh UUID."""
     content_hash = snapshot_content_hash(data)
     _upsert_datasource(session, data)
@@ -98,6 +104,12 @@ def save_snapshot(session: Session, data: SnapshotData) -> SaveResult:
         .order_by(MetadataSnapshot.id.desc())
         .limit(1)
     ).first()
+    # The upsert above locks the source even for the first concurrent insert.
+    # None means the collector saw an empty catalog. Only callers already
+    # serializing collection or importing offline snapshots omit this check.
+    current = latest.id if latest is not None else None
+    if expected_latest != "unchecked" and expected_latest != current:
+        raise AppError(METADATA_SYNC_CONFLICT, "采集期间快照已更新，请重新同步", 409)
     if latest is not None and latest.content_hash == content_hash:
         return SaveResult(snapshot_id=latest.id, unchanged=True)
 
